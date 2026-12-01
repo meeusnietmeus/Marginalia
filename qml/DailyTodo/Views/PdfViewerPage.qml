@@ -58,6 +58,12 @@ Item {
     // Green highlights are abbreviations: the list behind the button at the bottom left.
     readonly property var abbreviations: highlightList.filter(h => h.color === "green" && h.text.trim() !== "")
                                                        .sort((a, b) => a.page - b.page)
+    // ---- bookmarks ----
+    // Pages marked with a title ({ id, page, title }, by page): the list behind the button at the
+    // bottom left, and a ribbon on the page itself.
+    readonly property var bookmarkList: session ? session.bookmarks : []
+    function bookmarksOn(page) { return bookmarkList.filter(b => b.page === page) }
+    function pageBookmarked(page) { return bookmarkList.some(b => b.page === page) }
     property string lastHighlightColor: "yellow"   // new highlights get the colour picked last
     // The text selected on a page once the mouse is released: { page (1-based), text, rects }.
     // Highlighting, noting or copying act on it. null when nothing is selected.
@@ -385,6 +391,12 @@ Item {
         sequence: "Q"
         enabled: view.visible && !view.noteBoxOpen
         onActivated: view.openBox("question")
+    }
+    // B bookmarks the page that is showing: the bookmarks list opens with its title field ready
+    Shortcut {
+        sequence: "B"
+        enabled: view.visible && view.hasDocument && !view.noteBoxOpen && !view.reading
+        onActivated: bookmarksPopup.show()
     }
     // H highlights the selected text for good
     Shortcut {
@@ -890,6 +902,186 @@ Item {
                         text: "New flowchart"
                         iconSource: Theme.iconPlus
                         onTriggered: view.controller.createFlowchart(view.title + " - flowchart", view.resourceId)
+                    }
+                }
+            }
+
+            // The bookmarks of this document: pages marked with a title. A list floating above
+            // the button, with a field on top to bookmark the page that is showing (B opens it
+            // there). A click on one goes to its page; right-click renames or removes it.
+            IconButton {
+                id: bookmarksButton
+                visible: view.hasDocument
+                height: 34
+                compact: true
+                iconSource: view.pageBookmarked(view.currentPage) ? Theme.iconBookmarkFilled : Theme.iconBookmark
+                textColor: bookmarksButton.hovered || bookmarksPopup.visible ? Theme.text : Theme.textMuted
+                onClicked: bookmarksPopup.visible ? bookmarksPopup.close() : bookmarksPopup.show()
+
+                PillLabel {                          // how many there are
+                    visible: view.bookmarkList.length > 0
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.rightMargin: -6
+                    anchors.topMargin: -2
+                    height: 16
+                    width: Math.max(16, implicitWidth - 6)
+                    text: view.bookmarkList.length
+                    tint: Theme.accent
+                    textColor: Theme.text
+                }
+                AppToolTip {
+                    text: "Bookmarks (B)"
+                    shown: bookmarksButton.hovered && !bookmarksPopup.visible
+                }
+                Popup {
+                    id: bookmarksPopup
+                    // open with the field ready to name a bookmark for the page that is showing
+                    function show() {
+                        newBookmark.text = ""
+                        open()
+                        newBookmark.forceActiveFocus()
+                    }
+                    function add() {
+                        if (newBookmark.text.trim() === "") return
+                        view.session.addBookmark(view.currentPage, newBookmark.text)
+                        newBookmark.text = ""
+                    }
+
+                    x: 0
+                    y: -height - 8
+                    width: Math.min(Math.max(view.sideWidth, 300), 380)
+                    height: Math.min(newBookmark.height + 10 + bookmarksView.contentHeight
+                                     + (view.bookmarkList.length === 0 ? emptyBookmarks.implicitHeight + 8 : 0)
+                                     + topPadding + bottomPadding, 380)
+                    padding: 8
+                    focus: true
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                    background: Surface { elevation: 2; radius: 14 }
+                    enter: Transition {
+                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 110 }
+                        NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: 140; easing.type: Easing.OutCubic }
+                    }
+                    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
+
+                    AppTextField {
+                        id: newBookmark
+                        width: parent.width
+                        implicitHeight: 34
+                        font.pixelSize: 13
+                        placeholderText: "Bookmark page " + view.currentPage + "... (Enter)"
+                        onAccepted: bookmarksPopup.add()
+                    }
+                    Text {
+                        id: emptyBookmarks
+                        visible: view.bookmarkList.length === 0
+                        y: newBookmark.height + 12
+                        width: parent.width
+                        leftPadding: 8
+                        text: "No bookmarks yet. Name the page above to add one."
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                        color: Theme.textFaint
+                    }
+                    ListView {
+                        id: bookmarksView
+                        y: newBookmark.height + 10
+                        width: parent.width
+                        height: parent.height - y
+                        clip: true
+                        spacing: 2
+                        model: view.bookmarkList
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+
+                        delegate: Item {
+                            id: mark
+                            required property var modelData
+                            readonly property bool here: modelData.page === view.currentPage
+                            property bool editing: false
+                            width: ListView.view.width - 8
+                            height: 36
+
+                            function startEdit() {
+                                renameField.text = modelData.title
+                                editing = true
+                                renameField.forceActiveFocus()
+                                renameField.selectAll()
+                            }
+                            function saveEdit() {
+                                if (renameField.text.trim() !== "" && renameField.text.trim() !== modelData.title)
+                                    view.session.renameBookmark(modelData.id, renameField.text)
+                                editing = false
+                            }
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 9
+                                color: markHover.hovered ? Qt.alpha(Theme.text, 0.07)
+                                     : mark.here ? Qt.alpha(Theme.text, 0.04) : "transparent"
+                            }
+                            IconImage {
+                                x: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                source: mark.here ? Theme.iconBookmarkFilled : Theme.iconBookmark
+                                sourceSize: Qt.size(14, 14)
+                                color: mark.here ? Theme.accentHover : Theme.textMuted
+                            }
+                            Text {
+                                visible: !mark.editing
+                                x: 30
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - x - markPage.width - 20
+                                text: mark.modelData.title
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                                font.weight: mark.here ? Font.DemiBold : Font.Normal
+                                color: Theme.text
+                            }
+                            AppTextField {
+                                id: renameField
+                                visible: mark.editing
+                                x: 26
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - x - markPage.width - 16
+                                implicitHeight: 30
+                                font.pixelSize: 13
+                                onAccepted: mark.saveEdit()
+                                onActiveFocusChanged: if (!activeFocus && mark.editing) mark.saveEdit()
+                                Keys.onEscapePressed: (event) => {
+                                    mark.editing = false
+                                    newBookmark.forceActiveFocus()
+                                    event.accepted = true
+                                }
+                            }
+                            CapsLabel {
+                                id: markPage
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "p. " + mark.modelData.page
+                                color: Theme.textFaint
+                            }
+                            HoverHandler { id: markHover; cursorShape: Qt.PointingHandCursor }
+                            ClickHandler {
+                                enabled: !mark.editing
+                                onTapped: view.goToPage(mark.modelData.page)
+                            }
+                            ClickHandler {
+                                enabled: !mark.editing
+                                acceptedButtons: Qt.RightButton
+                                onTapped: (eventPoint) => {
+                                    bookmarkMenu.mark = mark
+                                    bookmarkMenu.popup(mark, eventPoint.position.x, eventPoint.position.y)
+                                }
+                            }
+                        }
+                    }
+                    CrudMenu {
+                        id: bookmarkMenu
+                        property Item mark: null
+                        onEditTriggered: if (mark) mark.startEdit()
+                        onDeleteTriggered: if (mark) view.session.deleteBookmark(mark.modelData.id)
                     }
                 }
             }
@@ -1422,6 +1614,24 @@ Item {
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: width * Screen.devicePixelRatio
+                }
+            }
+
+            // A bookmarked page wears a ribbon at its top right corner (its titles on hover).
+            IconImage {
+                id: ribbon
+                readonly property var marks: view.bookmarksOn(pageItem.index + 1)
+                visible: marks.length > 0
+                z: 3
+                x: paper.x + paper.width - width - 18
+                y: paper.y - 3
+                source: Theme.iconBookmarkFilled
+                sourceSize: Qt.size(22, 28)
+                color: Theme.accentHover
+                HoverHandler { id: ribbonHover }
+                AppToolTip {
+                    text: ribbon.marks.map(b => b.title).join("\n")
+                    shown: ribbonHover.hovered
                 }
             }
 

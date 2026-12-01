@@ -7,6 +7,8 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from ..core import (
     DEFAULT_HIGHLIGHT_COLOR,
+    Bookmark,
+    BookmarkId,
     Highlight,
     HighlightId,
     Note,
@@ -73,6 +75,7 @@ class NotesSession(QObject):
     error = Signal(str)
     loadingChanged = Signal()
     highlightsChanged = Signal()
+    bookmarksChanged = Signal()
     notedPagesChanged = Signal()
     connectionsChanged = Signal()
     linksChanged = Signal()
@@ -109,6 +112,7 @@ class NotesSession(QObject):
         self._global_notes = NoteListModel(self)
         self._global_questions = NoteListModel(self)
         self._highlights: list[Highlight] = []
+        self._bookmarks: list[Bookmark] = []
         self._noted_pages: list[tuple[int, int]] = []
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -141,6 +145,11 @@ class NotesSession(QObject):
              "color": h.color}
             for h in self._highlights
         ]
+
+    @Property("QVariantList", notify=bookmarksChanged)
+    def bookmarks(self) -> list:
+        """Every bookmark of the resource, by page, as plain dicts for QML: id, page, title."""
+        return [{"id": b.id, "page": b.page, "title": b.title} for b in self._bookmarks]
 
     @Property("QVariantList", notify=notedPagesChanged)
     def notedPages(self) -> list:
@@ -204,6 +213,7 @@ class NotesSession(QObject):
         self._page = page
         self._timer.stop()
         self._load_highlights()
+        self._load_bookmarks()
         self._load()
         self._load_global()
         self._load_connections()
@@ -329,6 +339,57 @@ class NotesSession(QObject):
             self._refresh_all()
         except RuntimeError:
             pass  # the tab was closed in the meantime; the highlight is back in the database
+
+    # ------------------------------------------------------------- bookmarks
+    @Slot(int, str, result=int)
+    def addBookmark(self, page: int, title: str) -> int:
+        """Bookmark ``page`` (1-based) with ``title``. Returns the new id, or -1."""
+        try:
+            bookmark = self._repo.add_bookmark(self._resource_id, page, title)
+        except (RepositoryError, ValueError) as exc:
+            self.error.emit(f"Couldn't add the bookmark: {exc}")
+            return -1
+        self._load_bookmarks()
+        return bookmark.id
+
+    @Slot(int, str)
+    def renameBookmark(self, bookmark_id: BookmarkId, title: str) -> None:
+        try:
+            self._repo.rename_bookmark(bookmark_id, title)
+        except (RepositoryError, ValueError) as exc:
+            self.error.emit(f"Couldn't rename the bookmark: {exc}")
+            return
+        self._load_bookmarks()
+
+    @Slot(int)
+    def deleteBookmark(self, bookmark_id: BookmarkId) -> None:
+        """Remove a bookmark and offer to undo."""
+        bookmark = next((b for b in self._bookmarks if b.id == bookmark_id), None)
+        if bookmark is None:
+            return
+        try:
+            self._repo.delete_bookmark(bookmark_id)
+        except RepositoryError as exc:
+            self.error.emit(f"Couldn't remove the bookmark: {exc}")
+            return
+        self._load_bookmarks()
+        if self._undo_sink is not None:
+            self._undo_sink("Bookmark removed", lambda: self._restore_bookmark(bookmark))
+
+    def _restore_bookmark(self, bookmark: Bookmark) -> None:
+        self._repo.restore_bookmark(bookmark)
+        try:
+            self._load_bookmarks()
+        except RuntimeError:
+            pass  # the tab was closed in the meantime; the bookmark is back in the database
+
+    def _load_bookmarks(self) -> None:
+        try:
+            self._bookmarks = self._repo.list_bookmarks(self._resource_id)
+        except RepositoryError as exc:
+            self.error.emit(f"Couldn't load bookmarks: {exc}")
+            return
+        self.bookmarksChanged.emit()
 
     @Slot(int, int)
     def linkNote(self, note_id: NoteId, highlight_id: HighlightId) -> None:

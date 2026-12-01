@@ -12,6 +12,8 @@ from ..core.references import referenced_resource_ids
 from ..core.resources import STATUSES, suggest_name
 from ..core.models import (
     DEFAULT_HIGHLIGHT_COLOR,
+    Bookmark,
+    BookmarkId,
     HIGHLIGHT_COLORS,
     Highlight,
     HighlightId,
@@ -100,6 +102,17 @@ CREATE TABLE IF NOT EXISTS highlights (
 CREATE INDEX IF NOT EXISTS idx_highlights_resource ON highlights(resource_id, page);
 """
 
+BOOKMARKS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS bookmarks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
+    page        INTEGER NOT NULL CHECK (page > 0),          -- 1-based
+    title       TEXT    NOT NULL CHECK (length(trim(title)) > 0),
+    created_at  TEXT    NOT NULL                             -- ISO 8601, UTC
+);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_resource ON bookmarks(resource_id, page);
+"""
+
 NOTES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS notes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -177,6 +190,17 @@ def _highlight(r: sqlite3.Row) -> Highlight:
     )
 
 
+def _bookmark(r: sqlite3.Row) -> Bookmark:
+    return Bookmark(
+        r["id"], r["resource_id"], r["page"], r["title"], datetime.fromisoformat(r["created_at"])
+    )
+
+
+def _require_title(title: str) -> None:
+    if not title.strip():
+        raise ValueError("A bookmark needs a title")
+
+
 NOTE_COLUMNS = "id, resource_id, page, body, is_question, parent_id, created_at, updated_at, highlight_id"
 
 
@@ -232,6 +256,7 @@ class SqliteTodoRepository(TodoRepository):
         self._migrate_tags()
         conn.executescript(HIGHLIGHTS_SCHEMA)
         self._migrate_highlights()
+        conn.executescript(BOOKMARKS_SCHEMA)
         conn.executescript(LINKS_SCHEMA)
         conn.executescript(NOTES_SCHEMA)
         self._migrate_notes()
@@ -706,6 +731,51 @@ class SqliteTodoRepository(TodoRepository):
             self._conn.executemany(
                 "UPDATE notes SET highlight_id = ? WHERE id = ?",
                 [(highlight.id, n) for n in note_ids],  # notes deleted since are simply skipped
+            )
+
+    # ------------------------------------------------------------ bookmarks
+    def add_bookmark(self, resource_id: ResourceId, page: int, title: str) -> Bookmark:
+        now = _now()
+        with _translate_errors(), self._conn:
+            if page < 1:
+                raise ValueError("A bookmark needs a page")
+            _require_title(title)
+            title = title.strip()
+            cur = self._conn.execute(
+                "INSERT INTO bookmarks (resource_id, page, title, created_at) VALUES (?, ?, ?, ?)",
+                (resource_id, page, title, now),
+            )
+            return Bookmark(cur.lastrowid, resource_id, page, title, datetime.fromisoformat(now))
+
+    def list_bookmarks(self, resource_id: ResourceId) -> list[Bookmark]:
+        with _translate_errors():
+            rows = self._conn.execute(
+                "SELECT id, resource_id, page, title, created_at FROM bookmarks"
+                " WHERE resource_id = ? ORDER BY page, id",
+                (resource_id,),
+            ).fetchall()
+            return [_bookmark(r) for r in rows]
+
+    def rename_bookmark(self, bookmark_id: BookmarkId, title: str) -> None:
+        with _translate_errors(), self._conn:
+            _require_title(title)
+            self._conn.execute(
+                "UPDATE bookmarks SET title = ? WHERE id = ?", (title.strip(), bookmark_id)
+            )
+
+    def delete_bookmark(self, bookmark_id: BookmarkId) -> None:
+        with _translate_errors(), self._conn:
+            self._conn.execute("DELETE FROM bookmarks WHERE id = ?", (bookmark_id,))
+
+    def restore_bookmark(self, bookmark: Bookmark) -> None:
+        with _translate_errors(), self._conn:
+            self._conn.execute(
+                "INSERT INTO bookmarks (id, resource_id, page, title, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (
+                    bookmark.id, bookmark.resource_id, bookmark.page, bookmark.title,
+                    bookmark.created_at.isoformat(timespec="milliseconds"),
+                ),
             )
 
     def set_note_highlight(self, note_id: NoteId, highlight_id: HighlightId | None) -> None:
