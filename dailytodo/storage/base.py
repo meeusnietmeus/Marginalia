@@ -12,6 +12,8 @@ from typing import Protocol, Sequence, runtime_checkable
 
 from ..core.models import (
     DEFAULT_HIGHLIGHT_COLOR,
+    Bookmark,
+    BookmarkId,
     Highlight,
     HighlightId,
     Note,
@@ -208,6 +210,25 @@ class TodoRepository(ABC):
     @abstractmethod
     def restore_highlight(self, highlight: Highlight, note_ids: Sequence[NoteId]) -> None:
         """Put a deleted highlight back, and re-tie the notes that pointed at it."""
+
+    @abstractmethod
+    def add_bookmark(self, resource_id: ResourceId, page: int, title: str) -> Bookmark:
+        """Bookmark a page with a title (not empty)."""
+
+    @abstractmethod
+    def list_bookmarks(self, resource_id: ResourceId) -> list[Bookmark]:
+        """All bookmarks of a resource, by page."""
+
+    @abstractmethod
+    def rename_bookmark(self, bookmark_id: BookmarkId, title: str) -> None:
+        """Give a bookmark another title (not empty)."""
+
+    @abstractmethod
+    def delete_bookmark(self, bookmark_id: BookmarkId) -> None: ...
+
+    @abstractmethod
+    def restore_bookmark(self, bookmark: Bookmark) -> None:
+        """Put a deleted bookmark back (undo)."""
 
     @abstractmethod
     def set_note_highlight(self, note_id: NoteId, highlight_id: HighlightId | None) -> None:

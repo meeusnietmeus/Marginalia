@@ -11,6 +11,7 @@ ResourceId = int
 TagId = int
 NoteId = int
 HighlightId = int
+BookmarkId = int
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +82,17 @@ class Highlight:
     rects: tuple[Rect, ...]
     created_at: datetime  # UTC
     color: str = DEFAULT_HIGHLIGHT_COLOR  # one of HIGHLIGHT_COLORS
+
+
+@dataclass(frozen=True, slots=True)
+class Bookmark:
+    """A page of a PDF (or a presentation shown as one) marked with a title, to come back to."""
+
+    id: BookmarkId
+    resource_id: ResourceId
+    page: int  # 1-based
+    title: str
+    created_at: datetime  # UTC
 
 
 @dataclass(frozen=True, slots=True)

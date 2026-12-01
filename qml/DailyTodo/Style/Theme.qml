@@ -188,6 +188,8 @@ QtObject {
     readonly property url iconProgress: Qt.resolvedUrl("icons/progress.svg")
     readonly property url iconFlowchart: Qt.resolvedUrl("icons/workflow.svg")
     readonly property url iconSparkles: Qt.resolvedUrl("icons/sparkles.svg")
+    readonly property url iconBookmark: Qt.resolvedUrl("icons/bookmark.svg")
+    readonly property url iconBookmarkFilled: Qt.resolvedUrl("icons/bookmark-filled.svg")
     readonly property url iconAbbreviations: Qt.resolvedUrl("icons/letter-text.svg")
     readonly property url iconPaste: Qt.resolvedUrl("icons/clipboard-paste.svg")
 

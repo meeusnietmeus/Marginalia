@@ -3,6 +3,8 @@ from .days import DayPlanner, DayRow, build_days, last_visible_day, missed_days
 from .models import (
     DEFAULT_HIGHLIGHT_COLOR,
     HIGHLIGHT_COLORS,
+    Bookmark,
+    BookmarkId,
     Highlight,
     HighlightId,
     Rect,
@@ -117,6 +119,8 @@ __all__ = [
     "HIGHLIGHT_COLORS",
     "DayPlanner",
     "DayRow",
+    "Bookmark",
+    "BookmarkId",
     "Highlight",
     "HighlightId",
     "Note",
