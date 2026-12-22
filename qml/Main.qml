@@ -278,6 +278,12 @@ ApplicationWindow {
     // switching tabs never loses a page's state.
     // The calm background (Theme.backdrop: "ambient" or "dots"), behind every page.
     Backdrop { anchors.fill: parent }
+    // The holiday look (Style/Holiday.qml); away while a PDF is read full screen.
+    HolidayDecor {
+        anchors.fill: parent
+        controller: root.controller
+        visible: root.header.visible
+    }
 
     StackLayout {
         id: pages
@@ -443,6 +449,8 @@ ApplicationWindow {
         onBackupOnCloseToggled: (on) => root.controller.setBackupOnClose(on)
         onBackupKeepPicked: (keep) => root.controller.setBackupKeep(keep)
         onExportClicked: root.controller.exportBackup()
+        holidayLook: root.controller.holidayLook
+        onHolidayLookToggled: (on) => root.controller.setHolidayLook(on)
     }
     // ---- "Deleted ... Undo" toasts (bottom right, newest at the bottom) ----
     ListModel { id: undoToasts }

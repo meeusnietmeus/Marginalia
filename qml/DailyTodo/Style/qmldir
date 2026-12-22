@@ -1,2 +1,3 @@
 module DailyTodo.Style
 singleton Theme 1.0 Theme.qml
+singleton Holiday 1.0 Holiday.qml

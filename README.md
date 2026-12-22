@@ -169,6 +169,9 @@ brings the running window to the front instead of opening a second one.
   resource's right-click menu and its edit / delete dialogs: one instance in `Main.qml`, handed
   to the library, "Jump back in" and the resource tabs), `NumberField` and `LazyPage` (a page that
   unloads itself 5 minutes after it was left: Open questions and Resource graph).
+- **Holiday look:** a seasonal layer over all of this, switched in Global settings > Appearance: its
+  colours are in `Style/Holiday.qml` (`Theme` takes them while it is on), its lights, trees and snow
+  in `Views/HolidayDecor.qml`. It came in one commit, so reverting that commit removes it.
 - **Todo flags:** a todo can be a *priority* (an ember flag before its text) and *in progress* (a
   half-filled amber checkbox), both switched from its right-click menu
   (`Controls/AppMenuToggle.qml`). Done and in progress rule each other out (the repository sees
