@@ -80,7 +80,16 @@ A flowchart is a resource like any other, of the kind "flowchart": a `.canvas` f
 whole chart (nothing of it is in the database, only which document it is attached to). Make one from
 a PDF's or presentation's tab (the flowchart button at the bottom left: it lists the flowcharts of
 that document and makes a new one, attached to it), or add any `.canvas` file as a new resource
-and attach it in the flowchart's Edit mode.
+and attach it with the link button next to the flowchart's title.
+
+There is no separate edit mode. Double-click the grid for a node and type its title in the card;
+Enter ends it, Tab goes on with a connected node. A dot on a node's side makes a connected node when
+clicked and an arrow when dragged; an arrow keeps the sides it was drawn between when its nodes move
+(drag one of its ends to change them, or right-click for "Straighten arrows"). Under a list there is
+an "Add item"; Enter in a new item goes on to the next one, a node dropped there joins the list, and
+an item dragged well away leaves it. Everything else is in the bar over the selection and the
+right-click menus; the "?" at the bottom lists the mouse gestures and keys. `FlowchartPage.qml`
+holds the chart and its geometry, the `Flow*.qml` files next to it draw the parts.
 
 The file is [JSON Canvas](https://jsoncanvas.org), the open format of Obsidian's canvases, so it
 opens there too. A node's `text` is its title on the first line (`# Title`) and, after that, the
