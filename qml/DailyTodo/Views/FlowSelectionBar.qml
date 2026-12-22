@@ -10,10 +10,17 @@ Item {
 
     required property var chart
     readonly property bool one: chart.selectedNode !== ""
-    readonly property bool several: chart.selectionCount > 1
+    readonly property bool section: chart.selectedSection !== ""
+    readonly property bool several: chart.itemCount > 1
     readonly property bool arrow: chart.selectedEdge !== ""
     readonly property var node: { chart.revision; const n = chart.nodeOf(chart.selectedNode); return n ? { note: n.note, tint: n.tint } : null }
     readonly property var edge: { chart.revision; return chart.edgeOf(chart.selectedEdge) }
+    readonly property string tint: {
+        chart.revision
+        if (node) return node.tint
+        const s = chart.sectionOf(chart.selectedSection)
+        return s ? s.tint : ""
+    }
     readonly property bool listEdge: !!edge && chart.isListEdge(edge)
     readonly property bool coloursOpen: colours.visible
 
@@ -40,7 +47,7 @@ Item {
 
         Tool {                                   // its colour
             id: colourButton
-            visible: bar.one || bar.several
+            visible: !bar.arrow
             tip: "Colour"
             contentItem: Item {
                 Rectangle {
@@ -48,9 +55,9 @@ Item {
                     width: 14
                     height: 14
                     radius: 7
-                    color: bar.node && bar.node.tint !== "" ? Theme.flowchartColor(bar.node.tint) : "transparent"
+                    color: bar.tint !== "" ? Theme.flowchartColor(bar.tint) : "transparent"
                     border.width: 1.5
-                    border.color: bar.node && bar.node.tint !== "" ? "transparent" : colourButton.textColor
+                    border.color: bar.tint !== "" ? "transparent" : colourButton.textColor
                 }
             }
             onClicked: colours.visible ? colours.close() : colours.open()
@@ -64,7 +71,7 @@ Item {
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                 background: Surface { elevation: 2; radius: height / 2; edgeColor: Theme.hairlineStrong }
                 contentItem: FlowSwatches {
-                    current: bar.node ? bar.node.tint : "-"
+                    current: bar.several ? "-" : bar.tint
                     onPicked: (color) => { colours.close(); bar.chart.setColor(color) }
                 }
             }
@@ -83,18 +90,42 @@ Item {
         }
 
         Tool {
-            visible: bar.several
+            visible: bar.section
+            iconSource: Theme.iconEdit
+            tip: "Rename (or double-click the title)"
+            onClicked: bar.chart.editSection(bar.chart.selectedSection)
+        }
+        Tool {
+            visible: bar.section
+            iconSource: Theme.iconFit
+            tip: "Fit it to its nodes"
+            onClicked: bar.chart.fitSection(bar.chart.selectedSection)
+        }
+        Tool {
+            visible: bar.one || (bar.several && bar.chart.selectionCount > 0)
+            iconSource: Theme.iconSection
+            tip: "Put in a section (Ctrl+G)"
+            onClicked: bar.chart.addSectionAround()
+        }
+
+        Tool {
+            visible: bar.chart.selectionCount > 1
             iconSource: Theme.iconAlignTops
             tip: "Line up their tops"
             onClicked: bar.chart.alignSelection("ny")
         }
         Tool {
-            visible: bar.several
+            visible: bar.chart.selectionCount > 1
             iconSource: Theme.iconAlignLefts
             tip: "Line up their left sides"
             onClicked: bar.chart.alignSelection("nx")
         }
 
+        FlowKindSwitch {
+            visible: bar.arrow && !bar.listEdge
+            current: bar.edge ? bar.edge.kind : ""
+            onPicked: (kind) => bar.chart.setKind(bar.chart.selectedEdge, kind)
+        }
         Tool {
             visible: bar.arrow && !bar.listEdge
             iconSource: Theme.iconEdit
@@ -109,14 +140,14 @@ Item {
         }
         Tool {
             visible: bar.arrow
-            iconSource: bar.listEdge ? Theme.iconArrowRight : Theme.iconListTree
+            iconSource: bar.listEdge ? Theme.iconCurve : Theme.iconListTree
             tip: bar.listEdge ? "Show it with an arrow instead" : "Show it as a list item instead"
             onClicked: bar.chart.setEdgeList(bar.chart.selectedEdge, !bar.listEdge)
         }
 
         Tool {
             iconSource: Theme.iconTrash
-            tip: "Delete (Del)"
+            tip: bar.section ? "Remove the section, not its nodes (Del)" : "Delete (Del)"
             textColor: hovered ? Theme.danger : Theme.textMuted
             onClicked: bar.chart.removeSelected()
         }

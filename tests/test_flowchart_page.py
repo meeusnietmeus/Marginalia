@@ -4,9 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QMetaObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
@@ -22,6 +23,10 @@ def node(nid, x, y, title=None, **more):
             "width": 220, "height": 48, **more}
 
 
+def section(sid, x, y, w, h, **more):
+    return {"id": sid, "type": "group", "label": sid.upper(), "x": x, "y": y, "width": w, "height": h, **more}
+
+
 def edge(eid, a, b, **more):
     return {"id": eid, "fromNode": a, "toNode": b, **more}
 
@@ -33,6 +38,8 @@ class FlowchartPageTest(unittest.TestCase):
         QQuickStyle.setStyle("Basic")
 
     def open(self, nodes=(), edges=()):
+        if edges and edges[0].get("type") == "group":        # (sections instead of arrows)
+            nodes, edges = list(edges) + list(nodes), ()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.ctl = TodoController(SqliteTodoRepository(":memory:"), data_dir=Path(self.tmp.name))
@@ -107,7 +114,8 @@ class FlowchartPageTest(unittest.TestCase):
     def saved(self):
         QTest.qWait(700)                         # (it is written a moment after the last change)
         data = json.loads(self.file.read_text(encoding="utf-8"))
-        return {n["id"]: n for n in data["nodes"]}, data["edges"]
+        self.sections = [n for n in data["nodes"] if n["type"] == "group"]
+        return {n["id"]: n for n in data["nodes"] if n["type"] == "text"}, data["edges"]
 
     def titled(self, nodes, title):
         found = [n for n in nodes.values() if n["text"] == f"# {title}"]
@@ -252,7 +260,94 @@ class FlowchartPageTest(unittest.TestCase):
         _, edges = self.saved()
         self.assertEqual(edges[0]["label"], "why")
 
+    def test_kinds_of_arrows(self):
+        self.open([node("a", 0, 0), node("b", 400, 0), node("c", 400, 300)], [edge("e", "a", "b")])
+        self.page.setProperty("arrowKind", "relation")
+        self.drag(110, 51, 480, 320)
+        _, edges = self.saved()
+        self.assertEqual([e.get("kind") for e in edges], [None, "relation"])
+
+    # ---- sections ----
+    def test_a_section_takes_its_nodes_along(self):
+        self.open([node("a", 60, 100), node("b", 600, 100)], [section("s", 0, 20, 400, 300)])
+        self.drag(300, 38, 340, 238)
+        nodes, _ = self.saved()
+        s = self.sections[0]
+        self.assertGreater(s["y"], 180)
+        self.assertEqual((nodes["a"]["x"] - s["x"], nodes["a"]["y"] - s["y"]), (60, 80))
+        self.assertEqual((nodes["b"]["x"], nodes["b"]["y"]), (600, 100))
+        self.key(Qt.Key.Key_Delete)              # the section goes, its nodes stay
+        nodes, _ = self.saved()
+        self.assertEqual((sorted(nodes), self.sections), (["a", "b"], []))
+
+    def test_resize_a_section(self):
+        self.open([node("a", 60, 100)], [section("s", 0, 20, 400, 300)])
+        self.drag(400, 320, 500, 380)
+        self.drag(0, 180, -50, 180)
+        nodes, _ = self.saved()
+        s = self.sections[0]
+        self.assertEqual([s[k] for k in ("x", "y", "width", "height")], [-50, 20, 550, 360])
+        self.assertEqual(nodes["a"]["x"], 60)
+
+    def test_draw_a_section_and_name_it(self):
+        self.open([node("a", 60, 100)])
+        self.assertTrue(QMetaObject.invokeMethod(self.page, "toggleDrawSection"))
+        QTest.qWait(30)
+        self.drag(20, 40, 420, 340)
+        self.type("part one")
+        self.key(Qt.Key.Key_Return)
+        nodes, _ = self.saved()
+        s = self.sections[0]
+        self.assertEqual((s["label"], s["x"], s["y"], s["width"], s["height"]), ("part one", 20, 40, 400, 300))
+        self.assertEqual(nodes["a"]["x"], 60)
+        self.double_click(120, 58)               # its title
+        self.type("one")
+        self.click(600, 500)
+        self.saved()
+        self.assertEqual(self.sections[0]["label"], "one")
+
+    def test_ctrl_g_puts_the_selection_in_a_section(self):
+        self.open([node("a", 60, 100), node("b", 60, 200), node("c", 600, 100)])
+        self.drag(40, 80, 300, 260)
+        self.key(Qt.Key.Key_G, Qt.KeyboardModifier.ControlModifier)
+        self.key(Qt.Key.Key_Escape)
+        self.saved()
+        s = self.sections[0]
+        self.assertEqual([s[k] for k in ("x", "y", "width", "height")], [36, 40, 268, 232])
+
+    def test_the_inside_of_a_section_is_still_the_grid(self):
+        self.open([], [section("s", 0, 0, 600, 400)])
+        self.double_click(300, 200)
+        self.type("inside")
+        self.key(Qt.Key.Key_Return)
+        nodes, _ = self.saved()
+        self.titled(nodes, "inside")
+
     # ---- the rest ----
+    def test_click_the_attached_document_to_open_it(self):
+        self.open([node("a", 0, 0)])
+        pdf = Path(self.tmp.name) / "doc.pdf"
+        pdf.write_bytes(b"%PDF-1.4")
+        self.ctl.addResource(str(pdf), "Doc", [])
+        self.ctl.setAttachment(self.chart, self.ctl.documentChoices()[0]["id"])
+        chip = self.win.findChild(QQuickItem, "documentChip")
+        opened = []
+        self.ctl.pdfRequested.connect(lambda *a: opened.append(a))
+        QTest.qWait(50)
+        QTest.mouseClick(self.win, LEFT, Qt.KeyboardModifier.NoModifier,
+                         chip.mapToScene(QPointF(chip.width() / 2, chip.height() / 2)).toPoint())
+        QTest.qWait(30)
+        self.assertEqual(len(opened), 1)
+
+    def test_rename_the_chart(self):
+        self.open([node("a", 0, 0)])
+        QTest.mouseClick(self.win, LEFT, Qt.KeyboardModifier.NoModifier, QPoint(50, 30))
+        QTest.qWait(30)
+        self.type("My map")
+        self.key(Qt.Key.Key_Return)
+        self.assertEqual(self.ctl.resourceInfo(self.chart)["name"], "My map")
+        self.assertEqual(self.page.property("title"), "My map")
+
     def test_right_click_opens_a_menu_and_right_drag_moves_the_view(self):
         self.open([node("a", 0, 0)])
         self.click(100, 24, RIGHT)

@@ -35,6 +35,8 @@ VideoPage 1.0 VideoPage.qml
 FlowchartPage 1.0 FlowchartPage.qml
 FlowNode 1.0 FlowNode.qml
 FlowArrow 1.0 FlowArrow.qml
+FlowSection 1.0 FlowSection.qml
+FlowKindSwitch 1.0 FlowKindSwitch.qml
 FlowSelectionBar 1.0 FlowSelectionBar.qml
 FlowDetails 1.0 FlowDetails.qml
 FlowDock 1.0 FlowDock.qml

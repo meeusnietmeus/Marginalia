@@ -3,8 +3,8 @@ import QtQuick.Shapes
 import DailyTodo.Style
 
 // One connection of a flowchart, drawn in world units inside the zoomed chart: an arrow (a soft
-// curve out of one side of a node into a side of another, with an optional label), or, for a list
-// item, the bracket line from its list's node. `chart` is the FlowchartPage, which has the geometry.
+// curve out of one side of a node into a side of another, with an optional label), a relation is
+// dashed with an open head), or, for a list item, the bracket line from its list's node. `chart` is the FlowchartPage, which has the geometry.
 Item {
     id: arrow
 
@@ -25,6 +25,7 @@ Item {
         const tint = modelData.color !== "" ? Theme.flowchartColor(modelData.color) : Theme.text
         return Qt.tint(Theme.window, Qt.alpha(tint, lit ? 0.85 : modelData.color !== "" ? 0.7 : 0.42))
     }
+    readonly property bool relation: chart.isRelation(modelData)
     // zoomed out, lines stay thick enough to see
     readonly property real weight: (selected || lit ? 2 : 1.6) * Math.max(1, 0.75 / chart.zoom)
 
@@ -39,13 +40,15 @@ Item {
             fillColor: "transparent"
             capStyle: ShapePath.FlatCap
             joinStyle: ShapePath.RoundJoin
+            strokeStyle: arrow.relation ? ShapePath.DashLine : ShapePath.SolidLine
+            dashPattern: [4, 3]
             PathSvg { path: arrow.drawing ? arrow.drawing.line : "" }
         }
         ShapePath {
             strokeColor: arrow.ink
-            strokeWidth: 1
+            strokeWidth: arrow.relation ? arrow.weight : 1
             joinStyle: ShapePath.RoundJoin
-            fillColor: arrow.ink
+            fillColor: arrow.relation ? Theme.window : arrow.ink
             PathSvg { path: arrow.drawing ? arrow.drawing.heads : "" }
         }
     }

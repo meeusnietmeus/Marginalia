@@ -4,7 +4,7 @@ import QtQuick.Controls.impl  // IconImage
 import DailyTodo.Style
 import DailyTodo.Controls
 
-// The one toolbar of a flowchart, at the bottom: a new node or note, undo / redo, the zoom, and the
+// The one toolbar of a flowchart, at the bottom: a new node, note or section, the kind of new arrows, undo / redo, the zoom, and the
 // mouse and keys on request. `chart` is the FlowchartPage.
 Item {
     id: dock
@@ -70,6 +70,21 @@ Item {
             text: "Note"
             glyph: Theme.iconNote
             onClicked: dock.chart.addInView(true)
+        }
+        AddButton {
+            id: sectionButton
+            text: "Section"
+            glyph: Theme.iconSection
+            active: dock.chart.drawingSection
+            onClicked: dock.chart.toggleDrawSection()
+            AppToolTip { text: "Draw a rectangle behind nodes that belong together"; shown: sectionButton.hovered && !sectionButton.active }
+        }
+        Divider {}
+        FlowKindSwitch {
+            size: 32
+            prefix: "New arrows: "
+            current: dock.chart.arrowKind
+            onPicked: (kind) => dock.chart.arrowKind = kind
         }
         Divider {}
         Tool {
@@ -142,6 +157,8 @@ Item {
                                 "Drag an arrow's end", "connect it somewhere else",
                                 "Drag a list item away", "take it out of the list",
                                 "Drop a node under a list", "add it to the list",
+                                "Drag a section's title", "move it with its nodes",
+                                "Ctrl+G", "section around the selected nodes",
                                 "Drag on the grid, Ctrl+click", "select several",
                                 "Right-drag or middle-drag  ·  scroll", "move around  ·  zoom",
                                 "Right-click", "everything else",

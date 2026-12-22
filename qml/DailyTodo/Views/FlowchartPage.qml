@@ -13,6 +13,7 @@ import DailyTodo.Controls
 // and puts the parts together:
 //   FlowNode          a card, its handles, and typing in it
 //   FlowArrow         a connection: an arrow, or the bracket line to a list item
+//   FlowSection       a titled rectangle behind the nodes that belong together
 //   FlowSelectionBar  what can be done to the selection, floating over it (and the menus below)
 //   FlowDetails       a node's description: shown on hover, or written
 //   FlowDock          the toolbar at the bottom, with a list of the mouse gestures and keys
@@ -20,6 +21,9 @@ import DailyTodo.Controls
 // Arrows stay where they were put: an arrow keeps the two sides it was drawn between (fromSide /
 // toSide, saved in the file) however its nodes move, until its end is dragged elsewhere or
 // "Straighten arrows" picks the sides that face each other again.
+//
+// There are two kinds of arrow (FlowKindSwitch): a sequence ("first x, then y") and a relation ("x
+// belongs to y").
 //
 // An arrow can also be shown as a list item: its end then sits in a list under its start, stacked
 // and joined by a bracket line (like the cases of a switch), laid out by itself.
@@ -44,8 +48,9 @@ Item {
     // nid, title, body, nx, ny, nw, nh (world units), tint (a colour key), docPage (0: none),
     // note (a free-floating note), collapsed (what its arrows lead to is hidden)
     ListModel { id: nodeModel }
-    property var edges: []                   // { id, from, to, fromSide, toSide, label, fromArrow, toArrow, color, list }
+    property var edges: []                   // { id, from, to, fromSide, toSide, label, fromArrow, toArrow, color, list, kind }
     property var indexById: ({})
+    ListModel { id: sectionModel }            // sid, title, sx, sy, sw, sh (world units), tint
     property int revision: 0                 // bumped on every change: bindings on positions re-read
     property bool rebuilding: false          // the model is being filled: no layout yet
     property bool loaded: false
@@ -58,6 +63,10 @@ Item {
     readonly property int selectionCount: Object.keys(selection).length
     property string selectedNode: ""
     property string selectedEdge: ""
+    property var sectionSelection: ({})      // the selected sections: id -> true
+    readonly property int sectionCount: Object.keys(sectionSelection).length
+    readonly property int itemCount: selectionCount + sectionCount
+    property string selectedSection: ""      // when it is all that is selected
     property var hidden: ({})                // the nodes folded away under a collapsed one: id -> true
     property string hiddenKey: "{}"
     property string hoverNode: ""
@@ -110,11 +119,17 @@ Item {
                          height: n.nh, color: n.tint, page: n.docPage, note: n.note,
                          collapsed: n.collapsed })
         }
-        return { nodes: nodes, edges: edges.map(e => Object.assign({}, e)) }
+        const sections = []
+        for (let i = 0; i < sectionModel.count; i++) {
+            const s = sectionModel.get(i)
+            sections.push({ id: s.sid, title: s.title, x: s.sx, y: s.sy, width: s.sw, height: s.sh, color: s.tint })
+        }
+        return { nodes: nodes, edges: edges.map(e => Object.assign({}, e)), sections: sections }
     }
     function apply(data) {
         editingNode = ""
         freshNode = ""
+        editingSection = ""
         closeDetails()
         labelEdge = ""
         rebuilding = true
@@ -124,16 +139,20 @@ Item {
                                nw: n.width, nh: n.height, tint: n.color || "", docPage: n.page || 0,
                                note: n.note === true, collapsed: n.collapsed === true })
         reindex()
+        sectionModel.clear()
+        for (const s of data.sections || [])
+            sectionModel.append({ sid: s.id, title: s.title || "", sx: s.x, sy: s.y, sw: s.width, sh: s.height,
+                                  tint: s.color || "" })
         rebuilding = false
         edges = data.edges.map(e => ({ id: e.id, from: e.from, to: e.to, fromSide: e.fromSide || "",
                                        toSide: e.toSide || "", label: e.label || "",
                                        fromArrow: e.fromArrow === true, toArrow: e.toArrow !== false,
-                                       color: e.color || "", list: e.list === true }))
+                                       color: e.color || "", list: e.list === true, kind: e.kind || "" }))
         if (!edges.some(e => e.id === selectedEdge)) selectedEdge = ""
         touched()
         // an arrow without sides (written by an AI, or an older chart) gets the ones that face now
         edges = edges.map(e => isListEdge(e) ? e : withSides(e))
-        setSelection(Object.keys(selection))         // what is gone (or folded away) drops out
+        setSelection(Object.keys(selection), Object.keys(sectionSelection))   // what is gone (or folded away) drops out
     }
     function reindex() {
         const map = {}
@@ -361,7 +380,7 @@ Item {
     function newId(prefix) {
         let id
         do { id = prefix + Math.random().toString(36).slice(2, 8) }
-        while (indexById[id] !== undefined || edges.some(e => e.id === id))
+        while (indexById[id] !== undefined || edges.some(e => e.id === id) || sectionOf(id))
         return id
     }
     function overlaps(x, y, w, h, except) {
@@ -396,7 +415,7 @@ Item {
         rebuilding = false
         if (from !== "") {
             const e = Object.assign({ id: newId("e"), from: from, to: id, fromSide: "", toSide: "", label: "",
-                                      fromArrow: false, toArrow: true, color: "", list: false }, edge)
+                                      fromArrow: false, toArrow: true, color: "", list: false, kind: arrowKind }, edge)
             const at = after ? edges.findIndex(o => o.id === after) + 1 : edges.length
             edges = edges.slice(0, at).concat([e], edges.slice(at))
         }
@@ -434,7 +453,7 @@ Item {
         const p = nodeOf(pid)
         if (!p || p.note) return
         const after = afterId ? edges.find(e => e.from === pid && e.to === afterId) : null
-        insertNode(p.nx + listIndent, p.ny + p.nh + listGap, false, pid, { list: true }, after ? after.id : "")
+        insertNode(p.nx + listIndent, p.ny + p.nh + listGap, false, pid, { list: true, kind: "" }, after ? after.id : "")
     }
     // Tab: the way its other children are joined
     function addChild(id) {
@@ -444,13 +463,118 @@ Item {
         addConnected(id, last && last.fromSide ? last.fromSide : "right")
     }
 
+    // ---- sections: titled rectangles behind the nodes. What is on one is in it; nothing else says so. ----
+    readonly property real sectionPad: 24
+    readonly property real sectionTitleHeight: 36
+    property bool drawingSection: false      // the next drag on the page draws one
+    property string editingSection: ""       // the one whose title is being typed
+    property bool freshSection: false        // ... which was only just made
+    function sectionIndex(id) {
+        for (let i = 0; i < sectionModel.count; i++) if (sectionModel.get(i).sid === id) return i
+        return -1
+    }
+    function sectionOf(id) {
+        const i = id === "" ? -1 : sectionIndex(id)
+        return i < 0 ? null : sectionModel.get(i)
+    }
+    function setSection(id, values) {
+        const i = sectionIndex(id)
+        if (i >= 0) sectionModel.set(i, values)
+    }
+    // the nodes whose middle is on a section, and the sections that are wholly on it
+    function contentsOf(id) {
+        const s = sectionOf(id), nodes = [], sections = []
+        if (!s) return { nodes: nodes, sections: sections }
+        for (let i = 0; i < nodeModel.count; i++) {
+            const n = nodeModel.get(i), x = n.nx + n.nw / 2, y = n.ny + n.nh / 2
+            if (x >= s.sx && x <= s.sx + s.sw && y >= s.sy && y <= s.sy + s.sh) nodes.push(n.nid)
+        }
+        for (let i = 0; i < sectionModel.count; i++) {
+            const o = sectionModel.get(i)
+            if (o.sid !== id && o.sw * o.sh < s.sw * s.sh && o.sx >= s.sx && o.sy >= s.sy
+                    && o.sx + o.sw <= s.sx + s.sw && o.sy + o.sh <= s.sy + s.sh) sections.push(o.sid)
+        }
+        return { nodes: nodes, sections: sections }
+    }
+    // everything selected, with what is in the selected sections
+    function selectedItems() {
+        const nodes = Object.assign({}, selection), sections = Object.assign({}, sectionSelection)
+        for (const id in sectionSelection) {
+            const inside = contentsOf(id)
+            for (const n of inside.nodes) nodes[n] = true
+            for (const s of inside.sections) sections[s] = true
+        }
+        return { nodes: Object.keys(nodes), sections: Object.keys(sections) }
+    }
+    // the rectangle a section needs to go around these nodes and all of their lists, or null
+    function rectAround(ids) {
+        let r = null
+        const seen = {}, stack = ids.slice()
+        while (stack.length > 0) {
+            const id = stack.pop(), n = nodeOf(id)
+            if (seen[id] || !n) continue
+            seen[id] = true
+            if (hidden[id]) continue
+            for (const item of listItems(id)) stack.push(item)
+            r = !r ? { x0: n.nx, y0: n.ny, x1: n.nx + n.nw, y1: n.ny + n.nh }
+                   : { x0: Math.min(r.x0, n.nx), y0: Math.min(r.y0, n.ny),
+                       x1: Math.max(r.x1, n.nx + n.nw), y1: Math.max(r.y1, n.ny + n.nh) }
+        }
+        if (!r) return null
+        const x = r.x0 - sectionPad, y = r.y0 - sectionPad - sectionTitleHeight
+        return { sx: x, sy: y, sw: r.x1 + sectionPad - x, sh: r.y1 + sectionPad - y }
+    }
+    function insertSection(x, y, w, h) {
+        checkpoint()
+        const id = newId("s")
+        sectionModel.append({ sid: id, title: "", sx: Math.round(x), sy: Math.round(y),
+                              sw: Math.round(Math.max(120, w)), sh: Math.round(Math.max(80, h)), tint: "" })
+        changed()
+        editSection(id)
+        freshSection = true
+    }
+    // Section: around the selected nodes when there are some, else the next drag draws one.
+    function toggleDrawSection() {
+        stopTyping()
+        if (!drawingSection && selectionCount > 0) { addSectionAround(); return }
+        clearSelection()
+        drawingSection = !drawingSection
+        forceActiveFocus()
+    }
+    function addSectionAround() {
+        stopTyping()
+        const r = rectAround(Object.keys(selection))
+        if (r) insertSection(r.sx, r.sy, r.sw, r.sh)
+    }
+    function fitSection(id) {
+        const r = rectAround(contentsOf(id).nodes)
+        if (!r) return
+        checkpoint()
+        setSection(id, r)
+        changed()
+    }
+    function editSection(id) {
+        stopTyping()
+        if (!sectionOf(id)) return
+        setSelection([], [id])
+        typedYet = false
+        freshSection = false
+        editingSection = id
+    }
+    function typedSection(id, text) {
+        if (!typedYet && !freshSection) checkpoint()         // (a new one: making it was the step)
+        typedYet = true
+        setSection(id, { title: text })
+        changed()
+    }
+
     // ---- typing: in a card (FlowNode has the editor), a description, an arrow's label ----
     property string editingNode: ""          // the node being typed in
     property string freshNode: ""            // ... when it was only just made: left empty, it goes again
     property string freshFrom: ""
     property bool typedYet: false
     property string labelEdge: ""            // the arrow whose label is being typed
-    readonly property bool typing: editingNode !== "" || labelEdge !== "" || details.editing
+    readonly property bool typing: editingNode !== "" || editingSection !== "" || renaming || labelEdge !== "" || details.editing
     function isBlank(n) { return n.title.trim() === "" && n.body.trim() === "" }
     function editNode(id) {
         stopTyping()
@@ -476,6 +600,7 @@ Item {
         setNode(id, "body", (heading ? text.slice(heading[0].length) : text).trim())
     }
     function finishEditing() {
+        editingSection = ""
         const id = editingNode
         if (id === "") return
         const fresh = freshNode === id, from = freshFrom
@@ -491,6 +616,7 @@ Item {
         finishEditing()
         closeDetails()
         labelEdge = ""
+        if (renaming) nameField.finish()
     }
     // the keyboard comes back to the chart
     function takeKeys() {
@@ -557,6 +683,7 @@ Item {
     function setColor(color) {
         checkpoint()
         for (const id in selection) nodeModel.setProperty(indexById[id], "tint", color)
+        for (const id in sectionSelection) setSection(id, { tint: color })
         changed()
     }
     function removeNodes(ids, undoable) {
@@ -576,15 +703,28 @@ Item {
     }
     function removeSelected() {
         stopTyping()
-        if (selectionCount > 0) removeNodes(Object.keys(selection))
+        if (itemCount > 0) removeItems(Object.keys(selection), Object.keys(sectionSelection))
         else if (selectedEdge !== "") removeEdge(selectedEdge)
+    }
+    // (a section goes on its own: the nodes on it stay)
+    function removeItems(nodes, sections) {
+        checkpoint()
+        for (const id of sections) sectionModel.remove(sectionIndex(id))
+        setSelection([])
+        removeNodes(nodes, false)
+        changed()
     }
     function duplicateSelected() {
         stopTyping()
-        const ids = Object.keys(selection)
-        if (ids.length === 0) return
+        const items = selectedItems(), ids = items.nodes
+        if (ids.length + items.sections.length === 0) return
         checkpoint()
-        const copyOf = {}
+        const copyOf = {}, sections = []
+        for (const id of items.sections) {
+            const s = sectionOf(id), copy = newId("s")
+            sectionModel.append({ sid: copy, title: s.title, sx: s.sx + 28, sy: s.sy + 28, sw: s.sw, sh: s.sh, tint: s.tint })
+            sections.push(copy)
+        }
         rebuilding = true
         for (const id of ids) {
             const n = nodeOf(id)
@@ -597,7 +737,7 @@ Item {
         edges = edges.concat(edges.filter(e => copyOf[e.from] && copyOf[e.to]).map(e =>
             Object.assign({}, e, { id: newId("e"), from: copyOf[e.from], to: copyOf[e.to] })))
         changed()
-        setSelection(ids.map(id => copyOf[id]))
+        setSelection(ids.map(id => copyOf[id]), sections)
     }
     // Put the tops ("ny") or left sides ("nx") of the selected nodes on one line.
     function alignSelection(role) {
@@ -609,16 +749,29 @@ Item {
     }
     function nudge(dx, dy) {
         checkpoint()
-        for (const id in selection) {
+        const items = selectedItems()
+        for (const id of items.nodes) {
             const n = nodeOf(id)
             nodeModel.setProperty(indexById[id], "nx", n.nx + dx)
             nodeModel.setProperty(indexById[id], "ny", n.ny + dy)
+        }
+        for (const id of items.sections) {
+            const s = sectionOf(id)
+            setSection(id, { sx: s.sx + dx, sy: s.sy + dy })
         }
         changed()
     }
     function updateEdge(id, values) {
         edges = edges.map(e => e.id === id ? Object.assign({}, e, values) : e)
         changed()
+    }
+    property string arrowKind: ""            // of new arrows: "" (a sequence) or "relation"
+    function isRelation(e) { return e.kind === "relation" && !isListEdge(e) }
+    function setKind(id, kind) {
+        const e = edgeOf(id)
+        if (!e || e.kind === kind) return
+        checkpoint()
+        updateEdge(id, { kind: kind })
     }
     function reverseEdge(id) {
         const e = edgeOf(id)
@@ -642,14 +795,19 @@ Item {
     }
 
     // ---- selecting ----
-    // Select these nodes (and no arrow). Ids that are gone or folded away are left out.
-    function setSelection(ids) {
+    // Select these nodes and sections (and no arrow). Ids that are gone or folded away are left out.
+    function setSelection(ids, sectionIds) {
         const map = {}
         for (const id of ids) if (indexById[id] !== undefined && !hidden[id]) map[id] = true
         const keys = Object.keys(map)
         selection = map
-        selectedNode = keys.length === 1 ? keys[0] : ""
-        if (keys.length > 0) selectedEdge = ""
+        const sections = {}
+        for (const id of sectionIds || []) if (sectionOf(id)) sections[id] = true
+        const sectionKeys = Object.keys(sections)
+        sectionSelection = sections
+        selectedNode = keys.length === 1 && sectionKeys.length === 0 ? keys[0] : ""
+        selectedSection = sectionKeys.length === 1 && keys.length === 0 ? sectionKeys[0] : ""
+        if (keys.length + sectionKeys.length > 0) selectedEdge = ""
     }
     function selectNode(id) { setSelection([id]) }
     function toggleSelected(id) {
@@ -657,12 +815,21 @@ Item {
         const at = keys.indexOf(id)
         if (at >= 0) keys.splice(at, 1)
         else keys.push(id)
-        setSelection(keys)
+        setSelection(keys, Object.keys(sectionSelection))
+    }
+    function toggleSection(id) {
+        const keys = Object.keys(sectionSelection)
+        const at = keys.indexOf(id)
+        if (at >= 0) keys.splice(at, 1)
+        else keys.push(id)
+        setSelection(Object.keys(selection), keys)
     }
     function selectAll() {
         const ids = []
         for (let i = 0; i < nodeModel.count; i++) ids.push(nodeModel.get(i).nid)
-        setSelection(ids)
+        const sections = []
+        for (let i = 0; i < sectionModel.count; i++) sections.push(sectionModel.get(i).sid)
+        setSelection(ids, sections)
     }
     function selectEdge(id) { setSelection([]); selectedEdge = id }
     function clearSelection() { setSelection([]); selectedEdge = "" }
@@ -679,21 +846,28 @@ Item {
 
     // ---- moving nodes ----
     property var moveStarts: ({})            // where the dragged nodes were
+    property var sectionStarts: ({})         // ... and the sections
     property var moveWith: ({})              // they and what is in their lists: nothing to line up with
     property var guides: []                  // the lines the dragged nodes snapped to: { x } or { y }, from, to
     property string pulledFrom: ""           // the list the dragged item was in
     property real resizeStart: 0
-    function beginMove(id) {
+    // Drag a node, or a section (id ""); with whatever else is selected, and what is in the sections.
+    function beginMove(id, sectionId) {
         takeKeys()
-        if (!selection[id]) selectNode(id)
+        if (sectionId) { if (!sectionSelection[sectionId]) setSelection([], [sectionId]) }
+        else if (!selection[id]) selectNode(id)
         checkpoint()
         // a list item dragged on its own goes to another place in its list, or out of it
-        if (memberOf[id] !== undefined && selectionCount === 1) {
+        if (memberOf[id] !== undefined && itemCount === 1) {
             reordering = id
             pulledFrom = memberOf[id]
         }
-        const starts = {}, along = {}
-        for (const s in selection) {
+        const starts = {}, along = {}, rects = {}, items = selectedItems()
+        for (const s of items.sections) {
+            const r = sectionOf(s)
+            rects[s] = { x: r.sx, y: r.sy, w: r.sw, h: r.sh }
+        }
+        for (const s of items.nodes) {
             const n = nodeOf(s)
             starts[s] = { x: n.nx, y: n.ny, w: n.nw, h: n.nh }
             const stack = [s]
@@ -705,6 +879,7 @@ Item {
             }
         }
         moveStarts = starts
+        sectionStarts = rects
         moveWith = along
         dragging = true
     }
@@ -718,6 +893,8 @@ Item {
             nodeModel.setProperty(indexById[id], "nx", moveStarts[id].x + by.x)
             nodeModel.setProperty(indexById[id], "ny", moveStarts[id].y + by.y)
         }
+        for (const id in sectionStarts)
+            setSection(id, { sx: sectionStarts[id].x + by.x, sy: sectionStarts[id].y + by.y })
         dropList = free ? listUnder(p) : ""
         if (!free) reorderDragged()
         touched()
@@ -737,7 +914,7 @@ Item {
     // the list whose "Add item" a single dragged node is held over
     function listUnder(p) {
         const ids = Object.keys(moveStarts)
-        if (ids.length !== 1 || nodeOf(ids[0]).note) return ""
+        if (ids.length !== 1 || Object.keys(sectionStarts).length > 0 || nodeOf(ids[0]).note) return ""
         for (const pid in listBottoms) {
             const n = nodeOf(pid)
             if (!n || moveWith[pid] || hidden[pid] || descendants(ids[0]).indexOf(pid) >= 0) continue
@@ -749,16 +926,25 @@ Item {
     // Snap the dragged nodes to the sides and middles of the others when they come within a few pixels.
     function lineUp(dx, dy) {
         let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-        for (const id in moveStarts) {
-            const s = moveStarts[id]
+        // (sections stick out around what is in them: they line up, and with each other too)
+        const sections = Object.keys(sectionStarts).length > 0, moved = sections ? sectionStarts : moveStarts
+        const others = []
+        for (let i = 0; i < nodeModel.count; i++) {
+            const n = nodeModel.get(i)
+            if (!moveWith[n.nid] && !hidden[n.nid]) others.push({ nx: n.nx, ny: n.ny, nw: n.nw, nh: n.nh })
+        }
+        for (let i = 0; sections && i < sectionModel.count; i++) {
+            const s = sectionModel.get(i)
+            if (!sectionStarts[s.sid]) others.push({ nx: s.sx, ny: s.sy, nw: s.sw, nh: s.sh })
+        }
+        for (const id in moved) {
+            const s = moved[id]
             x0 = Math.min(x0, s.x + dx); y0 = Math.min(y0, s.y + dy)
             x1 = Math.max(x1, s.x + dx + s.w); y1 = Math.max(y1, s.y + dy + s.h)
         }
         let bestX = 6 / zoom, bestY = 6 / zoom, onX = null, onY = null, addX = 0, addY = 0
         const mine = { x: [x0, (x0 + x1) / 2, x1], y: [y0, (y0 + y1) / 2, y1] }
-        for (let i = 0; i < nodeModel.count; i++) {
-            const n = nodeModel.get(i)
-            if (moveWith[n.nid] || hidden[n.nid]) continue
+        for (const n of others) {
             const theirs = { x: [n.nx, n.nx + n.nw / 2, n.nx + n.nw], y: [n.ny, n.ny + n.nh / 2, n.ny + n.nh] }
             for (let k = 0; k < 3; k++) {
                 const ox = theirs.x[k] - mine.x[k], oy = theirs.y[k] - mine.y[k]
@@ -783,11 +969,15 @@ Item {
             nodeModel.setProperty(indexById[s], "nx", Math.round(n.nx))
             nodeModel.setProperty(indexById[s], "ny", Math.round(n.ny))
         }
+        for (const id in sectionStarts) {
+            const s = sectionOf(id)
+            if (s) setSection(id, { sx: Math.round(s.sx), sy: Math.round(s.sy) })
+        }
         if (onto !== "") {
             // it goes to the end of the list; an arrow it already had from that node becomes the item's
             const had = edges.find(e => e.from === onto && e.to === id)
             const item = Object.assign({ id: newId("e"), from: onto, to: id, label: "", fromArrow: false,
-                                         toArrow: true, color: "" }, had, { fromSide: "", toSide: "", list: true })
+                                         toArrow: true, color: "", kind: "" }, had, { fromSide: "", toSide: "", list: true })
             edges = edges.filter(e => e !== had).concat([item])
         }
         edges = edges.map(e => e.list ? e : withSides(e))
@@ -797,6 +987,7 @@ Item {
         guides = []
         dragging = false
         moveStarts = ({})
+        sectionStarts = ({})
         moveWith = ({})
         changed()
     }
@@ -809,6 +1000,22 @@ Item {
     }
     function resizeBy(dx) {
         nodeModel.setProperty(indexById[selectedNode], "nw", Math.round(Math.max(120, Math.min(640, resizeStart + dx))))
+        touched()
+    }
+    property var sectionPull: null           // the section being resized: { id, h, v, x, y, w, height }
+    function beginSectionResize(id, h, v) {
+        takeKeys()
+        setSelection([], [id])
+        checkpoint()
+        const s = sectionOf(id)
+        sectionPull = { id: id, h: h, v: v, x: s.sx, y: s.sy, w: s.sw, height: s.sh }
+        dragging = true
+    }
+    function resizeSectionBy(dx, dy) {
+        const p = sectionPull
+        if (!p) return
+        const w = Math.round(Math.max(120, p.w + p.h * dx)), h = Math.round(Math.max(80, p.height + p.v * dy))
+        setSection(p.id, { sx: p.h < 0 ? p.x + p.w - w : p.x, sy: p.v < 0 ? p.y + p.height - h : p.y, sw: w, sh: h })
         touched()
     }
     function finishResize() { dragging = false; changed() }
@@ -893,7 +1100,7 @@ Item {
         const values = { from: start, to: end, fromSide: backwards ? toSide : side, toSide: backwards ? side : toSide }
         if (id !== "") { updateEdge(id, values); return }
         edges = edges.concat([Object.assign({ id: newId("e"), label: "", fromArrow: false, toArrow: true,
-                                              color: "", list: false }, values)])
+                                              color: "", list: false, kind: arrowKind }, values)])
         changed()
     }
 
@@ -947,8 +1154,9 @@ Item {
                  y: u * u * u * r.p0.y + 3 * u * u * t * r.c1.y + 3 * u * t * t * r.c2.y + t * t * t * r.p3.y }
     }
     // A curve as SVG paths: the line (which stops inside its arrow heads) and the heads.
-    function pathsOf(r, startHead, endHead) {
-        const size = 10 * Math.max(1, 0.7 / zoom)
+    // A relation's heads are open and larger.
+    function pathsOf(r, startHead, endHead, relation) {
+        const size = (relation ? 13 : 10) * Math.max(1, 0.7 / zoom)
         const towards = (tip, from) => {             // the unit vector into the tip
             const d = Math.hypot(tip.x - from.x, tip.y - from.y) || 1
             return { x: (tip.x - from.x) / d, y: (tip.y - from.y) / d }
@@ -957,7 +1165,7 @@ Item {
             + "L" + (tip.x - size * v.x - size * 0.42 * v.y) + " " + (tip.y - size * v.y + size * 0.42 * v.x)
             + "L" + (tip.x - size * v.x + size * 0.42 * v.y) + " " + (tip.y - size * v.y - size * 0.42 * v.x) + "Z"
         const v0 = towards(r.p0, r.c1), v1 = towards(r.p3, r.c2)
-        const cut = size * 0.8
+        const cut = size * (relation ? 1 : 0.8)
         const a = startHead ? { x: r.p0.x - cut * v0.x, y: r.p0.y - cut * v0.y } : r.p0
         const b = endHead ? { x: r.p3.x - cut * v1.x, y: r.p3.y - cut * v1.y } : r.p3
         return { line: "M" + a.x + " " + a.y + "C" + r.c1.x + " " + r.c1.y + " " + r.c2.x + " " + r.c2.y
@@ -976,9 +1184,13 @@ Item {
                            + (x + corner) + " " + mid + "L" + b.nx + " " + mid, heads: "", middle: null }
         }
         const r = route(e)
-        const d = pathsOf(r, e.fromArrow, e.toArrow)
+        const d = pathsOf(r, e.fromArrow, e.toArrow, isRelation(e))
         d.middle = bezier(r, 0.5)
         return d
+    }
+    readonly property bool linkRelation: {
+        const e = linkEdge !== "" ? edgeOf(linkEdge) : null
+        return (e ? e.kind : arrowKind) === "relation"
     }
     readonly property var linkDrawing: {
         const a = linkFrom !== "" ? nodeOf(linkFrom) : null
@@ -992,7 +1204,7 @@ Item {
             r = curve(p0, linkSide, p, linkSide)
             r.c2 = { x: (r.c1.x + p.x) / 2, y: (r.c1.y + p.y) / 2 }
         }
-        return pathsOf(r, linkBackwards, !linkBackwards)
+        return pathsOf(r, linkBackwards, !linkBackwards, linkRelation)
     }
 
     // ---- the view: screen = world * zoom + pan ----
@@ -1033,6 +1245,21 @@ Item {
         }
         return ids
     }
+    // the sections wholly inside a rectangle of the viewport
+    function sectionsIn(x0, y0, x1, y1) {
+        const a = toWorld(Math.min(x0, x1), Math.min(y0, y1))
+        const b = toWorld(Math.max(x0, x1), Math.max(y0, y1))
+        const ids = []
+        for (let i = 0; i < sectionModel.count; i++) {
+            const s = sectionModel.get(i)
+            if (s.sx >= a.x && s.sy >= a.y && s.sx + s.sw <= b.x && s.sy + s.sh <= b.y) ids.push(s.sid)
+        }
+        return ids
+    }
+    function arrowUnder(scenePoint) {
+        const p = viewport.mapFromItem(null, scenePoint.x, scenePoint.y)
+        return edgeAt(p.x, p.y) !== ""
+    }
     function edgeAt(sx, sy) {                 // the arrow within a few pixels of a point
         const p = toWorld(sx, sy)
         let best = "", bestDist = 9 / zoom
@@ -1069,6 +1296,11 @@ Item {
             if (hidden[n.nid]) continue
             x0 = Math.min(x0, n.nx); y0 = Math.min(y0, n.ny)
             x1 = Math.max(x1, n.nx + n.nw); y1 = Math.max(y1, n.ny + n.nh)
+        }
+        for (let i = 0; i < sectionModel.count; i++) {
+            const s = sectionModel.get(i)
+            x0 = Math.min(x0, s.sx); y0 = Math.min(y0, s.sy)
+            x1 = Math.max(x1, s.sx + s.sw); y1 = Math.max(y1, s.sy + s.sh)
         }
         if (x0 === Infinity) x0 = x1 = y0 = y1 = 0
         const margin = 60
@@ -1115,21 +1347,26 @@ Item {
         if (typing || !loaded) return
         const control = event.modifiers & Qt.ControlModifier
         const step = event.modifiers & Qt.ShiftModifier ? 1 : Theme.canvasDotSpacing / 2
-        const some = selectionCount > 0
+        const some = itemCount > 0
         event.accepted = true
         if (event.matches(StandardKey.Undo)) undo()
         else if (event.matches(StandardKey.Redo) || (control && event.key === Qt.Key_Y)) redo()
         else if (control && event.key === Qt.Key_A) selectAll()
         else if (control && event.key === Qt.Key_D) duplicateSelected()
+        else if (control && event.key === Qt.Key_G) addSectionAround()
         else if (control) event.accepted = false
         else switch (event.key) {
         case Qt.Key_Delete:
         case Qt.Key_Backspace: removeSelected(); break
-        case Qt.Key_Escape: clearSelection(); break
+        case Qt.Key_Escape:
+            if (drawingSection) drawingSection = false
+            else clearSelection()
+            break
         case Qt.Key_Return:
         case Qt.Key_Enter:
         case Qt.Key_F2:
             if (selectedNode !== "") editNode(selectedNode)
+            else if (selectedSection !== "") editSection(selectedSection)
             else if (selectedEdge !== "") editLabel(selectedEdge)
             break
         case Qt.Key_Tab:
@@ -1211,17 +1448,20 @@ Item {
         // the left button draws a box on the grid; what it touches is selected (Ctrl: added)
         DragHandler {
             id: boxSelect
-            enabled: view.editingNode === "" || view.hoverNode !== view.editingNode     // (selecting text there)
+            enabled: !view.drawingSection && (view.editingNode === "" || view.hoverNode !== view.editingNode)   // (selecting text there)
             target: null
             acceptedButtons: Qt.LeftButton
             property var base: []
+            property var sectionBase: []
             property real x0: 0
             property real y0: 0
             property real x1: 0
             property real y1: 0
             onActiveChanged: if (active) {
                 view.takeKeys()
-                base = (centroid.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)) ? Object.keys(view.selection) : []
+                const add = centroid.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)
+                base = add ? Object.keys(view.selection) : []
+                sectionBase = add ? Object.keys(view.sectionSelection) : []
                 x0 = x1 = centroid.pressPosition.x
                 y0 = y1 = centroid.pressPosition.y
                 view.clearSelection()
@@ -1229,7 +1469,8 @@ Item {
             onCentroidChanged: if (active) {
                 x1 = centroid.position.x
                 y1 = centroid.position.y
-                view.setSelection(base.concat(view.nodesIn(x0, y0, x1, y1)))
+                view.setSelection(base.concat(view.nodesIn(x0, y0, x1, y1)),
+                                  sectionBase.concat(view.sectionsIn(x0, y0, x1, y1)))
             }
         }
         // a click picks an arrow (or nothing), a double-click adds a node or labels the arrow
@@ -1290,6 +1531,12 @@ Item {
             scale: view.zoom
             transformOrigin: Item.TopLeft
 
+            Item {                                   // the sections, behind everything
+                Repeater {
+                    model: sectionModel
+                    FlowSection { chart: view }
+                }
+            }
             Item {                                   // the arrows, under the nodes
                 Repeater {
                     model: view.edges
@@ -1341,15 +1588,17 @@ Item {
                 ShapePath {
                     strokeColor: Theme.ringDone
                     strokeWidth: 2 * Math.max(1, 0.75 / view.zoom)
+                    strokeStyle: view.linkRelation ? ShapePath.DashLine : ShapePath.SolidLine
+                    dashPattern: [4, 3]
                     fillColor: "transparent"
                     capStyle: ShapePath.FlatCap
                     PathSvg { path: view.linkDrawing ? view.linkDrawing.line : "" }
                 }
                 ShapePath {
                     strokeColor: Theme.ringDone
-                    strokeWidth: 1
+                    strokeWidth: view.linkRelation ? 2 : 1
                     joinStyle: ShapePath.RoundJoin
-                    fillColor: Theme.ringDone
+                    fillColor: view.linkRelation ? Theme.window : Theme.ringDone
                     PathSvg { path: view.linkDrawing ? view.linkDrawing.heads : "" }
                 }
             }
@@ -1413,6 +1662,45 @@ Item {
         }
     }
 
+    // drawing a section: the page takes one drag (a click makes one of a usual size)
+    MouseArea {
+        id: sectionDraw
+        property point from
+        readonly property real x0: Math.min(from.x, mouseX)
+        readonly property real y0: Math.min(from.y, mouseY)
+        readonly property real w: Math.abs(mouseX - from.x)
+        readonly property real h: Math.abs(mouseY - from.y)
+        anchors.fill: parent
+        visible: view.loaded && view.drawingSection
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        hoverEnabled: true
+        preventStealing: true
+        cursorShape: Qt.CrossCursor
+        onPressed: (mouse) => { from = Qt.point(mouse.x, mouse.y) }
+        onReleased: (mouse) => {
+            const p = view.toWorld(x0, y0), small = w < 20 && h < 20
+            const width = small ? 420 : w / view.zoom, height = small ? 280 : h / view.zoom
+            view.drawingSection = false
+            if (mouse.button === Qt.LeftButton) view.insertSection(p.x, p.y, width, height)
+        }
+        Rectangle {
+            visible: sectionDraw.pressed
+            x: sectionDraw.x0
+            y: sectionDraw.y0
+            width: sectionDraw.w
+            height: sectionDraw.h
+            radius: 16 * view.zoom
+            color: Qt.alpha(Theme.ringDone, 0.08)
+            border.color: Qt.alpha(Theme.ringDone, 0.6)
+        }
+        PillLabel {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height - 92
+            text: "Drag to draw the section  ·  Esc to cancel"
+            color: Theme.panelRaised
+        }
+    }
+
     // ------------------------------------------------------------------ over the chart
     // what is selected, on the page: the bar floats over it
     readonly property var selectionBox: {
@@ -1431,6 +1719,13 @@ Item {
             const n = nodeOf(id)
             if (!n) continue
             const x0 = n.nx * zoom + panX, y0 = n.ny * zoom + panY, x1 = x0 + n.nw * zoom, y1 = y0 + n.nh * zoom
+            box = !box ? { x0: x0, y0: y0, x1: x1, y1: y1 }
+                       : { x0: Math.min(box.x0, x0), y0: Math.min(box.y0, y0), x1: Math.max(box.x1, x1), y1: Math.max(box.y1, y1) }
+        }
+        for (const id in sectionSelection) {
+            const s = sectionOf(id)
+            if (!s) continue
+            const x0 = s.sx * zoom + panX, y0 = s.sy * zoom + panY, x1 = x0 + s.sw * zoom, y1 = y0 + s.sh * zoom
             box = !box ? { x0: x0, y0: y0, x1: x1, y1: y1 }
                        : { x0: Math.min(box.x0, x0), y0: Math.min(box.y0, y0), x1: Math.max(box.x1, x1), y1: Math.max(box.y1, y1) }
         }
@@ -1500,6 +1795,14 @@ Item {
     }
 
     // ------------------------------------------------------------------ top left: the title
+    property bool renaming: false
+    function rename() {
+        stopTyping()
+        nameField.text = title
+        renaming = true
+        nameField.forceActiveFocus()
+        nameField.selectAll()
+    }
     Rectangle {                                  // a soft fade, so the chart never makes it hard to read
         width: view.width
         height: 80
@@ -1514,11 +1817,57 @@ Item {
         y: 12
         height: 36
         spacing: 14
-        SectionTitle {
-            id: heading
+        Item {                                   // the name: click it to change it
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, view.width - 120 - (docChip.visible ? docChip.width : 0))
-            text: view.title
+            readonly property real room: view.width - 140 - (docChip.visible ? docChip.width : 0)
+            width: view.renaming ? nameField.width - 24 : Math.min(heading.implicitWidth, room)
+            height: 36
+            InputBlocker {}
+            Rectangle {
+                visible: nameHover.hovered && !view.renaming
+                anchors.fill: parent
+                anchors.leftMargin: -10
+                anchors.rightMargin: -10
+                radius: 10
+                color: Qt.alpha(Theme.text, 0.07)
+            }
+            SectionTitle {
+                id: heading
+                visible: !view.renaming
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                text: view.title
+            }
+            AppTextField {
+                id: nameField
+                visible: view.renaming
+                x: -12
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(180, Math.min(parent.room, contentWidth + 40))
+                implicitHeight: 36
+                leftPadding: 12
+                rightPadding: 12
+                font.family: Theme.serifFont
+                font.pixelSize: 24
+                function finish() {
+                    const name = text.trim()
+                    view.renaming = false
+                    if (name === "" || name === view.title || !view.controller.renameResource(view.resourceId, name)) return
+                    view.title = name
+                    if (view.actions) view.actions.edited(view.resourceId, name)     // its tab, too
+                }
+                onFocusChanged: if (!focus && view.renaming) finish()
+                Keys.onReturnPressed: view.takeKeys()
+                Keys.onEnterPressed: view.takeKeys()
+                Keys.onEscapePressed: { text = view.title; view.takeKeys() }
+            }
+            Item {                               // (over the InputBlocker, which takes what reaches it)
+                visible: !view.renaming
+                anchors.fill: parent
+                HoverHandler { id: nameHover; cursorShape: Qt.IBeamCursor }
+                ClickHandler { enabled: view.loaded; onTapped: view.rename() }
+            }
+            AppToolTip { text: "Rename"; shown: nameHover.hovered && !view.renaming }
         }
         Row {
             anchors.verticalCenter: parent.verticalCenter
@@ -1527,6 +1876,7 @@ Item {
             // the document it is about: click to open it
             Item {
                 id: docChip
+                objectName: "documentChip"               // (for the tests)
                 visible: view.attachedTo >= 0
                 width: docRow.implicitWidth + 18
                 height: 28
@@ -1556,8 +1906,11 @@ Item {
                         width: Math.min(implicitWidth, 240)
                     }
                 }
-                HoverHandler { id: docHover; cursorShape: Qt.PointingHandCursor }
-                ClickHandler { onTapped: view.controller.openResourceById(view.attachedTo) }
+                Item {                           // (over the InputBlocker, which takes what reaches it)
+                    anchors.fill: parent
+                    HoverHandler { id: docHover; cursorShape: Qt.PointingHandCursor }
+                    ClickHandler { onTapped: view.controller.openResourceById(view.attachedTo) }
+                }
                 AppToolTip { text: "Open the document this flowchart is about"; shown: docHover.hovered }
             }
             IconButton {
@@ -1603,7 +1956,7 @@ Item {
     }
 
     // ------------------------------------------------------------------ the menus
-    readonly property bool menuOpen: nodeMenu.visible || groupMenu.visible || edgeMenu.visible || gridMenu.visible
+    readonly property bool menuOpen: nodeMenu.visible || groupMenu.visible || edgeMenu.visible || gridMenu.visible || sectionMenu.visible
 
     component Entry: AppMenuItem {               // an entry that isn't always there
         property bool shown: true
@@ -1635,7 +1988,7 @@ Item {
         if (!nodeOf(id)) return
         if (!selection[id]) selectNode(id)
         const p = view.mapFromItem(null, scenePoint.x, scenePoint.y)
-        if (selectionCount > 1) { groupMenu.popup(view, p.x, p.y); return }
+        if (itemCount > 1) { groupMenu.popup(view, p.x, p.y); return }
         const n = nodeOf(id), out = edges.filter(e => e.from === id)
         nodeMenu.info = { id: id, note: n.note, tint: n.tint, page: n.docPage, body: n.body !== "",
                           collapsed: n.collapsed, children: out.length > 0,
@@ -1644,6 +1997,16 @@ Item {
                           item: memberOf[id] !== undefined ? memberOf[id] : "" }
         nodeMenu.popup(view, p.x, p.y)
     }
+    function openSectionMenu(id, scenePoint) {
+        takeKeys()
+        const s = sectionOf(id)
+        if (!s) return
+        if (!sectionSelection[id]) setSelection([], [id])
+        const p = view.mapFromItem(null, scenePoint.x, scenePoint.y)
+        if (itemCount > 1) { groupMenu.popup(view, p.x, p.y); return }
+        sectionMenu.info = { id: id, tint: s.tint, filled: contentsOf(id).nodes.length > 0 }
+        sectionMenu.popup(view, p.x, p.y)
+    }
     function openGridMenu(x, y, at) {
         if (at === tapTakenAt || nodeAt(x, y) !== "") return
         takeKeys()
@@ -1651,6 +2014,7 @@ Item {
         if (edge !== "") {
             selectEdge(edge)
             edgeMenu.list = isListEdge(edgeOf(edge))
+            edgeMenu.kind = edgeOf(edge).kind
             edgeMenu.popup(view, x, y)
             return
         }
@@ -1760,9 +2124,53 @@ Item {
         }
     }
     AppMenu {
+        id: sectionMenu
+        property var info: ({ id: "", tint: "", filled: false })
+        Entry { text: "Rename"; hint: "Enter"; iconSource: Theme.iconEdit; onTriggered: view.editSection(sectionMenu.info.id) }
+        Entry {
+            shown: sectionMenu.info.filled
+            text: "Fit to its nodes"
+            iconSource: Theme.iconFit
+            onTriggered: view.fitSection(sectionMenu.info.id)
+        }
+        Entry {
+            shown: sectionMenu.info.filled
+            text: "Select its nodes"
+            iconSource: Theme.iconFlowchart
+            onTriggered: view.setSelection(view.contentsOf(sectionMenu.info.id).nodes)
+        }
+        Line {}
+        Colours { current: sectionMenu.info.tint; onPicked: (color) => { sectionMenu.close(); view.setColor(color) } }
+        Line {}
+        Entry { text: "Duplicate with its nodes"; hint: "Ctrl+D"; iconSource: Theme.iconCopy; onTriggered: view.duplicateSelected() }
+        Entry {
+            text: "Remove section"
+            hint: "Del"
+            iconSource: Theme.iconClose
+            onTriggered: view.removeSelected()
+        }
+        Entry {
+            shown: sectionMenu.info.filled
+            text: "Delete with its nodes"
+            iconSource: Theme.iconTrash
+            tint: Theme.danger
+            onTriggered: {
+                const items = view.selectedItems()
+                view.removeItems(items.nodes, items.sections)
+            }
+        }
+    }
+    AppMenu {
         id: groupMenu
-        Entry { text: "Line up tops"; iconSource: Theme.iconAlignTops; onTriggered: view.alignSelection("ny") }
-        Entry { text: "Line up left sides"; iconSource: Theme.iconAlignLefts; onTriggered: view.alignSelection("nx") }
+        Entry {
+            shown: view.selectionCount > 0
+            text: "Put in a section"
+            hint: "Ctrl+G"
+            iconSource: Theme.iconSection
+            onTriggered: view.addSectionAround()
+        }
+        Entry { shown: view.selectionCount > 1; text: "Line up tops"; iconSource: Theme.iconAlignTops; onTriggered: view.alignSelection("ny") }
+        Entry { shown: view.selectionCount > 1; text: "Line up left sides"; iconSource: Theme.iconAlignLefts; onTriggered: view.alignSelection("nx") }
         Entry {
             text: "Straighten arrows"
             iconSource: Theme.iconCurve
@@ -1773,7 +2181,7 @@ Item {
         Line {}
         Entry { text: "Duplicate"; hint: "Ctrl+D"; iconSource: Theme.iconCopy; onTriggered: view.duplicateSelected() }
         Entry {
-            text: "Delete " + view.selectionCount
+            text: "Delete " + view.itemCount
             hint: "Del"
             iconSource: Theme.iconTrash
             tint: Theme.danger
@@ -1783,12 +2191,19 @@ Item {
     AppMenu {
         id: edgeMenu
         property bool list: false
+        property string kind: ""
         Entry {
             shown: !edgeMenu.list
             text: "Label"
             hint: "Enter"
             iconSource: Theme.iconEdit
             onTriggered: view.editLabel(view.selectedEdge)
+        }
+        Entry {
+            shown: !edgeMenu.list
+            text: edgeMenu.kind === "relation" ? "Make it a sequence" : "Make it a relation"
+            iconSource: edgeMenu.kind === "relation" ? Theme.iconArrowRight : Theme.iconRelation
+            onTriggered: view.setKind(view.selectedEdge, edgeMenu.kind === "relation" ? "" : "relation")
         }
         Entry {
             shown: !edgeMenu.list
@@ -1818,6 +2233,11 @@ Item {
         id: gridMenu
         property var at: ({ x: 0, y: 0 })
         Entry { text: "New node here"; iconSource: Theme.iconPlus; onTriggered: view.addNodeAt(gridMenu.at.x, gridMenu.at.y, false) }
+        Entry {
+            text: "New section here"
+            iconSource: Theme.iconSection
+            onTriggered: view.insertSection(gridMenu.at.x, gridMenu.at.y, 420, 280)
+        }
         Entry { text: "New note here"; iconSource: Theme.iconNote; onTriggered: view.addNodeAt(gridMenu.at.x, gridMenu.at.y, true) }
         Line { shown: view.nodeCount > 0 }
         Entry { shown: view.nodeCount > 0; text: "Select all"; hint: "Ctrl+A"; iconSource: Theme.iconGrid; onTriggered: view.selectAll() }
@@ -1870,7 +2290,7 @@ Item {
 
     // ------------------------------------------------------------------ empty, or unreadable
     Column {
-        visible: view.loaded && nodeModel.count === 0
+        visible: view.loaded && nodeModel.count === 0 && sectionModel.count === 0 && !view.drawingSection
         anchors.centerIn: parent
         anchors.verticalCenterOffset: -30
         spacing: 10

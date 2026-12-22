@@ -82,7 +82,7 @@ a PDF's or presentation's tab (the flowchart button at the bottom left: it lists
 that document and makes a new one, attached to it), or add any `.canvas` file as a new resource
 and attach it with the link button next to the flowchart's title.
 
-There is no separate edit mode. Double-click the grid for a node and type its title in the card;
+Click the title to rename the flowchart. There is no separate edit mode. Double-click the grid for a node and type its title in the card;
 Enter ends it, Tab goes on with a connected node. A dot on a node's side makes a connected node when
 clicked and an arrow when dragged; an arrow keeps the sides it was drawn between when its nodes move
 (drag one of its ends to change them, or right-click for "Straighten arrows"). Under a list there is
@@ -99,6 +99,9 @@ body that only shows on hover. Three fields are added: `page`, a page of the att
 and `collapsed: true`, a node whose arrows' targets (and theirs, on down) are folded away. On an
 edge, `list: true` shows its end as an item of a list under its start (stacked, joined by a bracket
 line, like the cases of a `switch`) instead of with an arrow; list items are laid out by themselves.
+An edge with `kind: "relation"` is a relation ("x belongs to y", drawn dashed with an open head)
+instead of a sequence ("first x, then y"). Sections, the titled rectangles behind nodes that belong
+together, are JSON Canvas's own `group` nodes; a node is in one by being on it.
 Reading is forgiving, for files written by hand or by an AI: `title`/`body` instead of `text`,
 `from`/`to` on edges, and nodes without a position are laid out left to right along the arrows.
 See `core/flowchart.py`.

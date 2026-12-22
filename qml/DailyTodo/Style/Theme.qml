@@ -202,6 +202,9 @@ QtObject {
     readonly property url iconCurve: Qt.resolvedUrl("icons/spline.svg")
     readonly property url iconArrowRight: Qt.resolvedUrl("icons/arrow-right.svg")
 
+    readonly property url iconSection: Qt.resolvedUrl("icons/section.svg")
+    readonly property url iconRelation: Qt.resolvedUrl("icons/arrow-relation.svg")
+
     // ---- library resource cards: icon + gradient colour per kind of resource ----
     readonly property color resourcePdf: "#c8504b"
     readonly property color resourceWeb: "#4a9ee0"
