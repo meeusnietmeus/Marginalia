@@ -192,6 +192,18 @@ QtObject {
     readonly property url iconBookmarkFilled: Qt.resolvedUrl("icons/bookmark-filled.svg")
     readonly property url iconAbbreviations: Qt.resolvedUrl("icons/letter-text.svg")
     readonly property url iconPaste: Qt.resolvedUrl("icons/clipboard-paste.svg")
+    readonly property url iconListPlus: Qt.resolvedUrl("icons/list-plus.svg")
+    readonly property url iconListTree: Qt.resolvedUrl("icons/list-tree.svg")
+    readonly property url iconNote: Qt.resolvedUrl("icons/sticky-note.svg")
+    readonly property url iconHelp: Qt.resolvedUrl("icons/circle-help.svg")
+    readonly property url iconReverse: Qt.resolvedUrl("icons/arrow-right-left.svg")
+    readonly property url iconAlignTops: Qt.resolvedUrl("icons/align-tops.svg")
+    readonly property url iconAlignLefts: Qt.resolvedUrl("icons/align-lefts.svg")
+    readonly property url iconCurve: Qt.resolvedUrl("icons/spline.svg")
+    readonly property url iconArrowRight: Qt.resolvedUrl("icons/arrow-right.svg")
+
+    readonly property url iconSection: Qt.resolvedUrl("icons/section.svg")
+    readonly property url iconRelation: Qt.resolvedUrl("icons/arrow-relation.svg")
 
     // ---- library resource cards: icon + gradient colour per kind of resource ----
     readonly property color resourcePdf: "#c8504b"

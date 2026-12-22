@@ -6,10 +6,15 @@ write one (``AI_PROMPT``). What this app uses of it:
 
 * text nodes. The first line of ``text`` is the node's title (a leading ``#`` is dropped), the rest
   its body, which only shows on hover. File and link nodes become a node titled with their file or
-  address; group nodes are left out.
-* edges between nodes, with an optional ``label``, sides and arrow ends. One extra field:
+  address.
+* group nodes, as sections: a titled rectangle behind the nodes that belong together. Which nodes
+  are in one is only a matter of where they are. A group without a position may list its ``nodes``
+  (ids) instead: it is then put around them.
+* edges between nodes, with an optional ``label``, sides and arrow ends. Two extra fields:
   ``list: true`` shows the edge's end as an item of a list under its start (stacked vertically,
-  joined by a bracket line) instead of with an arrow, like the cases of a ``switch``.
+  joined by a bracket line) instead of with an arrow, like the cases of a ``switch``;
+  ``kind: "relation"`` says the one belongs to the other ("x is a kind of y") instead of the usual
+  sequence ("first x, then y"), and is drawn dashed with an open head.
 * three extra fields on a node: ``page``, a page of the document the flowchart is attached to;
   ``note: true``, a free-floating note (its title is optional, and its whole text always shows);
   ``collapsed: true``, the nodes its arrows lead to (and theirs, on down) are hidden.
@@ -29,9 +34,12 @@ NODE_WIDTH = 220  # a node's width when the file doesn't give one
 NODE_HEIGHT = 60
 COLUMN_GAP = 120  # between the columns of an automatic layout
 ROW_GAP = 60
+SECTION_PADDING = 24  # around the nodes of a section that is placed automatically
+SECTION_TITLE_HEIGHT = 36  # and above them, for its title
 
 SIDES = ("top", "right", "bottom", "left")
 # JSON Canvas colour presets: 1 red, 2 orange, 3 yellow, 4 green, 5 cyan, 6 purple; or "#rrggbb"
+EDGE_KINDS = ("relation",)  # besides "": a sequence
 PRESET_COLORS = ("1", "2", "3", "4", "5", "6")
 
 
@@ -66,12 +74,25 @@ class FlowEdge:
     to_arrow: bool = True
     color: str = ""
     list: bool = False  # its end is shown in a list under its start, not with an arrow
+    kind: str = ""  # "" (a sequence: first this, then that) or one of EDGE_KINDS
+
+
+@dataclass(frozen=True, slots=True)
+class FlowSection:
+    id: str
+    title: str = ""
+    x: float = 0
+    y: float = 0
+    width: float = 400
+    height: float = 260
+    color: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class Flowchart:
     nodes: list[FlowNode] = field(default_factory=list)
     edges: list[FlowEdge] = field(default_factory=list)
+    sections: list[FlowSection] = field(default_factory=list)
 
     # ---- the plain dicts QML works with ----
     def to_view(self) -> dict:
@@ -85,8 +106,14 @@ class Flowchart:
             "edges": [
                 {"id": e.id, "from": e.source, "to": e.target, "fromSide": e.from_side,
                  "toSide": e.to_side, "label": e.label, "fromArrow": e.from_arrow,
-                 "toArrow": e.to_arrow, "color": e.color, "list": e.list}
+                 "toArrow": e.to_arrow, "color": e.color, "list": e.list,
+                 "kind": e.kind}
                 for e in self.edges
+            ],
+            "sections": [
+                {"id": s.id, "title": s.title, "x": s.x, "y": s.y, "width": s.width,
+                 "height": s.height, "color": s.color}
+                for s in self.sections
             ],
         }
 
@@ -242,12 +269,42 @@ def parse_flowchart(text: str) -> Flowchart:
                 _text(raw.get("toEnd")) != "none",
                 _color(raw.get("color")),
                 raw.get("list") is True,
+                kind if (kind := _text(raw.get("kind"))) in EDGE_KINDS else "",
             )
         )
 
     if unplaced:
         nodes = _place(nodes, edges, unplaced)
-    return Flowchart(nodes, edges)
+    return Flowchart(nodes, edges, _sections(raw_nodes, nodes, taken))
+
+
+def _sections(raw_nodes: list, nodes: list[FlowNode], taken: set[str]) -> list[FlowSection]:
+    """The group nodes. One without a full rectangle goes around the ``nodes`` it lists."""
+    by_id = {n.id: n for n in nodes}
+    sections = []
+    for index, raw in enumerate(raw_nodes):
+        if not isinstance(raw, dict) or _text(raw.get("type")) != "group":
+            continue
+        rect = [_number(raw.get(key), None) for key in ("x", "y", "width", "height")]
+        if None in rect:
+            listed = raw.get("nodes") if isinstance(raw.get("nodes"), list) else []
+            members = [by_id[str(i)] for i in listed if str(i) in by_id]
+            if not members:
+                continue
+            left = min(n.x for n in members) - SECTION_PADDING
+            top = min(n.y for n in members) - SECTION_PADDING - SECTION_TITLE_HEIGHT
+            rect = [left, top,
+                    max(n.x + n.width for n in members) + SECTION_PADDING - left,
+                    max(n.y + n.height for n in members) + SECTION_PADDING - top]
+        section_id = _text(str(raw["id"])) if raw.get("id") not in (None, "") else ""
+        if not section_id or section_id in taken:
+            section_id = _free_id("s", index, taken)
+        taken.add(section_id)
+        title = _text(raw.get("label")) or _text(raw.get("title"))
+        x, y, width, height = rect
+        sections.append(FlowSection(section_id, title, x, y, max(120.0, width), max(80.0, height),
+                                    _color(raw.get("color"))))
+    return sections
 
 
 def _free_id(prefix: str, index: int, taken: set[str]) -> str:
@@ -343,10 +400,16 @@ def flowchart_from_view(data: dict) -> Flowchart:
          "fromSide": e.get("fromSide"), "toSide": e.get("toSide"), "label": e.get("label"),
          "fromEnd": "arrow" if e.get("fromArrow") else "none",
          "toEnd": "none" if e.get("toArrow") is False else "arrow", "color": e.get("color"),
-         "list": e.get("list") is True}
+         "list": e.get("list") is True, "kind": e.get("kind")}
         for e in data.get("edges") or [] if isinstance(e, dict)
     ]
-    return parse_flowchart(json.dumps({"nodes": nodes, "edges": edges}))
+    groups = [
+        {"id": s.get("id"), "type": "group", "label": s.get("title"), "x": s.get("x"),
+         "y": s.get("y"), "width": s.get("width"), "height": s.get("height"),
+         "color": s.get("color")}
+        for s in data.get("sections") or [] if isinstance(s, dict)
+    ]
+    return parse_flowchart(json.dumps({"nodes": groups + nodes, "edges": edges}))
 
 
 # ------------------------------------------------------------------ writing
@@ -358,6 +421,14 @@ def dump_flowchart(chart: Flowchart) -> str:
     """The ``.canvas`` file's text: standard JSON Canvas, plus ``page``, ``note`` and
     ``collapsed`` on the nodes that have them."""
     nodes = []
+    for s in chart.sections:  # first: JSON Canvas draws the nodes in this order, back to front
+        group = {"id": s.id, "type": "group", "x": _round(s.x), "y": _round(s.y),
+                 "width": _round(s.width), "height": _round(s.height)}
+        if s.title:
+            group["label"] = s.title
+        if s.color:
+            group["color"] = s.color
+        nodes.append(group)
     for n in chart.nodes:
         node = {"id": n.id, "type": "text", "text": join_text(n.title, n.body),
                 "x": _round(n.x), "y": _round(n.y),
@@ -388,6 +459,8 @@ def dump_flowchart(chart: Flowchart) -> str:
             edge["label"] = e.label
         if e.list:
             edge["list"] = True
+        if e.kind:
+            edge["kind"] = e.kind
         edges.append(edge)
     return json.dumps({"nodes": nodes, "edges": edges}, indent=2, ensure_ascii=False) + "\n"
 
@@ -416,8 +489,13 @@ over the node. Markdown is allowed in the explanation.
 - A side remark that is no step of its own can be a note: {"id": "n1", "type": "text", "note": true, "text": "The remark itself."}. A note has no title and no arrows, and is always shown in full; use them sparingly.
 - "color" (optional) groups related nodes: "1" red, "2" orange, "3" yellow, "4" green, \
 "5" cyan, "6" purple.
-- An edge is an arrow from one node to the next; "label" (optional) says how they relate, in a \
-word or two.
+- An edge is an arrow from one node to another; "label" (optional) says how they relate, in a \
+word or two. There are two kinds. By default it is the order in which the document treats things \
+("first x, then y"). With "kind": "relation" it says that one belongs to the other ("x is a \
+subtype of y": from x to y).
+- Nodes that belong together (a chapter, a theme) can be put in a section, a titled rectangle \
+behind them: {"id": "s1", "type": "group", "label": "Its title", "nodes": ["intro", "method"]} in \
+"nodes".
 - When a point splits into cases, options or examples, put "list": true on the edges from it to \
 each of them: they are then shown as a list under it instead of with arrows.
 - Leave out "x", "y", "width" and "height": the nodes are laid out automatically, from left to \

@@ -737,6 +737,21 @@ class TodoController(QObject):
             return
         self._refresh_resources()
 
+    @Slot(int, str, result=bool)
+    def renameResource(self, resource_id: ResourceId, name: str) -> bool:
+        """Only another name: what it points at and its tags stay as they are."""
+        card = self._cards.get(resource_id)
+        name = name.strip()
+        if card is None or not name:
+            return False
+        try:
+            self._repo.update_resource(resource_id, card.uri, name, list(card.tag_ids))
+        except RepositoryError as exc:
+            self.notify.emit(f"Couldn't rename it: {exc}")
+            return False
+        self._refresh_resources()
+        return True
+
     @Property(QObject, constant=True)
     def resourceGraph(self) -> ResourceGraphModel:
         return self._resource_graph

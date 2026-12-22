@@ -10,6 +10,7 @@ MenuItem {
 
     property url iconSource
     property color tint: Theme.text
+    property string hint: ""              // the key that does the same, at the right
 
     implicitWidth: Math.max(140, contentItem.implicitWidth + leftPadding + rightPadding)
     implicitHeight: 34
@@ -20,22 +21,38 @@ MenuItem {
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 
-    contentItem: Row {
-        spacing: 10
+    contentItem: Item {
+        implicitWidth: row.implicitWidth + (hintText.visible ? hintText.implicitWidth + 28 : 0)
+        implicitHeight: row.implicitHeight
 
-        IconImage {
-            visible: control.iconSource.toString() !== ""
+        Row {
+            id: row
             anchors.verticalCenter: parent.verticalCenter
-            source: control.iconSource
-            sourceSize: Qt.size(Theme.iconSize, Theme.iconSize)
-            color: control.tint
+            spacing: 10
+
+            IconImage {
+                visible: control.iconSource.toString() !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                source: control.iconSource
+                sourceSize: Qt.size(Theme.iconSize, Theme.iconSize)
+                color: control.tint
+            }
+            Text {
+                text: control.text
+                font.pixelSize: 13
+                color: control.tint
+                verticalAlignment: Text.AlignVCenter
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
         Text {
-            text: control.text
-            font.pixelSize: 13
-            color: control.tint
-            verticalAlignment: Text.AlignVCenter
+            id: hintText
+            visible: control.hint !== ""
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            text: control.hint
+            font.pixelSize: 11
+            color: Theme.textFaint
         }
     }
 

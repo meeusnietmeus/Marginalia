@@ -15,7 +15,7 @@ from dailytodo.core import (
     flowchart_from_view,
     parse_flowchart,
 )
-from dailytodo.core.flowchart import FlowEdge, FlowNode, join_text, split_text
+from dailytodo.core.flowchart import FlowEdge, FlowNode, FlowSection, join_text, split_text
 from dailytodo.storage import RepositoryError, SqliteTodoRepository
 from dailytodo.ui import TodoController
 
@@ -35,6 +35,31 @@ class FormatTest(unittest.TestCase):
             [FlowEdge("e", "a", "b", "right", "left", "so", True, False, "#ff0000")],
         )
         self.assertEqual(parse_flowchart(dump_flowchart(chart)), chart)
+
+    def test_relations_and_sections_round_trip(self):
+        chart = Flowchart(
+            [FlowNode("a", "Start"), FlowNode("b", "End", x=400)],
+            [FlowEdge("e", "a", "b", kind="relation"), FlowEdge("f", "b", "a")],
+            [FlowSection("s", "Chapter 1", -20, -60, 700, 200, "3"), FlowSection("t")],
+        )
+        text = dump_flowchart(chart)
+        self.assertEqual(parse_flowchart(text), chart)
+        self.assertEqual(flowchart_from_view(chart.to_view()), chart)
+        data = json.loads(text)
+        self.assertEqual((data["nodes"][0]["type"], data["nodes"][0]["label"]), ("group", "Chapter 1"))
+        self.assertEqual([e.get("kind") for e in data["edges"]], ["relation", None])
+
+    def test_a_section_without_a_place_goes_around_its_nodes(self):
+        chart = parse_flowchart(json.dumps({
+            "nodes": [{"id": "s", "type": "group", "label": "Both", "nodes": ["a", "b", "nowhere"]},
+                      {"id": "empty", "type": "group", "label": "Nothing"},
+                      {"id": "a", "title": "A"}, {"id": "b", "title": "B"}, {"id": "c", "title": "C"}],
+            "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}]}))
+        self.assertEqual([s.title for s in chart.sections], ["Both"])
+        s, (a, b, c) = chart.sections[0], chart.nodes
+        inside = [s.x < n.x and n.x + n.width < s.x + s.width and s.y < n.y and n.y + n.height < s.y + s.height
+                  for n in (a, b, c)]
+        self.assertEqual(inside, [True, True, False])
 
     def test_notes_and_collapsed_nodes_round_trip(self):
         chart = Flowchart(
@@ -86,7 +111,8 @@ class FormatTest(unittest.TestCase):
             "edges": [{"id": "x", "fromNode": "1", "toNode": "2"}, {"id": "y", "fromNode": "1", "toNode": "g"}],
         }))
         self.assertEqual([n.title for n in chart.nodes], ["Idea", "Paper.pdf", "https://example.org"])
-        self.assertEqual([(e.source, e.target) for e in chart.edges], [("1", "2")])  # the group is gone
+        self.assertEqual([(e.source, e.target) for e in chart.edges], [("1", "2")])  # the group is no node
+        self.assertEqual([s.title for s in chart.sections], ["Group"])
 
     def test_an_ai_answer_without_positions_is_laid_out_left_to_right(self):
         chart = parse_flowchart(json.dumps({
@@ -199,6 +225,14 @@ class ControllerTest(unittest.TestCase):
 
         self.ctl.setAttachment(chart, -1)
         self.assertEqual(self.ctl.flowchartsOf(self.doc), [])
+
+    def test_rename_keeps_the_rest(self):
+        chart = self.ctl.createFlowchart("Old", self.doc)
+        uri = self.ctl.resourceInfo(chart)["uri"]
+        self.assertTrue(self.ctl.renameResource(chart, "  New "))
+        info = self.ctl.resourceInfo(chart)
+        self.assertEqual((info["name"], info["uri"], info["attachedTo"]), ("New", uri, self.doc))
+        self.assertFalse(self.ctl.renameResource(chart, " "))
 
     def test_a_broken_file_says_so(self):
         chart = self.ctl.createFlowchart("Broken", -1)
