@@ -84,7 +84,8 @@ from ..core import (
     unified_rows,
 )
 from ..powerpoint import ExportResult, convert_to_pptx, export_pdf
-from ..math_images import render_formula
+from ..formula_worker import FormulaWorker
+from ..math_images import cached_formula
 from ..thumbnails import cached_thumbnail, fetch_thumbnail
 from ..titles import fetch_html_title
 from ..storage import (
@@ -155,6 +156,8 @@ class TodoController(QObject):
     _presentationExported = Signal(int, str, str, str, int)  # (id, name, pdf, error, page)
     _annotationsConverted = Signal(int, str)  # (id, error)
     presentationAnnotationsReady = Signal(int)  # the notes and comments of this one can be read now
+    _formulaDrawn = Signal(object, object)  # (its key, what render_formula gave), from the worker's thread
+    formulasDrawn = Signal()  # formulas that formulaImage said were "waiting" can be shown now
     subTagsChanged = Signal()
     resourceTabsShouldClose = Signal(int)  # its PDF is about to be replaced: let go of the file
     thumbnailReady = Signal(str, str, str)  # (video link, picture file url or "", error)
@@ -186,7 +189,15 @@ class TodoController(QObject):
         self._annotation_state: dict[int, str] = {}  # for the debug info
         self._exporting: set[int] = set()  # presentations being turned into a PDF right now
         self._annotations_cache: dict[tuple[str, float], list[dict]] = {}
-        self._formulas: dict[tuple[str, str, float], dict] = {}
+        self._formulas: dict[tuple[str, str, float], dict] = {}  # {"waiting": True}: being drawn
+        self._formula_worker = FormulaWorker(
+            _math_folder(), lambda key, drawn: self._formulaDrawn.emit(key, drawn))
+        self._formulaDrawn.connect(self._keep_formula)
+        # a text with several formulas is laid out again once for those drawn shortly after another
+        self._formulas_timer = QTimer(self)
+        self._formulas_timer.setSingleShot(True)
+        self._formulas_timer.setInterval(60)
+        self._formulas_timer.timeout.connect(self.formulasDrawn)
         self._repo = repo
         self._today = today
         self._now = now
@@ -1770,15 +1781,29 @@ class TodoController(QObject):
     @Slot(str, str, float, result="QVariantMap")
     def formulaImage(self, latex: str, colour: str, pixel_size: float) -> dict:
         """A ``$formula$`` as a picture for rich text: {"url", "width", "height"}, or {} when it
-        can't be drawn (the text then shows the formula as typed)."""
+        can't be drawn (the text then shows the formula as typed). One that was never drawn before
+        is {"waiting": True} for now: it is drawn in the background, then formulasDrawn fires."""
         key = (latex, colour, pixel_size)
         if key not in self._formulas:
-            drawn = render_formula(latex, colour, pixel_size, _math_folder())
-            self._formulas[key] = (
-                {"url": QUrl.fromLocalFile(drawn["path"]).toString(), "width": drawn["width"],
-                 "height": drawn["height"]} if drawn else {}
-            )
+            drawn = cached_formula(latex, colour, pixel_size, _math_folder())
+            if drawn is None:
+                self._formulas[key] = {"waiting": True}
+                self._formula_worker.draw(key)
+            else:
+                self._formulas[key] = self._formula_view(drawn)
         return self._formulas[key]
+
+    @staticmethod
+    def _formula_view(drawn: dict | None) -> dict:
+        if drawn is None:
+            return {}
+        return {"url": QUrl.fromLocalFile(drawn["path"]).toString(), "width": drawn["width"],
+                "height": drawn["height"]}
+
+    def _keep_formula(self, key: tuple[str, str, float], drawn: dict | None) -> None:
+        self._formulas[key] = self._formula_view(drawn)
+        if not self._formulas_timer.isActive():
+            self._formulas_timer.start()
 
     @Slot(QQuickTextDocument)
     def styleLinks(self, quick_document: QQuickTextDocument) -> None:

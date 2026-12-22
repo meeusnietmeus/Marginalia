@@ -31,9 +31,22 @@ TextEdit {
     }
 
     // A $formula$ is a picture, one character wide in the document. A formula that can't be drawn
-    // stays as typed.
+    // stays as typed, and so does a new one until its picture has been made in the background.
+    property int formulaRevision: 0           // bumped when that has happened: html() is read again
+    readonly property bool hasFormula: pieces.some(p => p.type === "math")
+    property bool formulaWaiting: false
+    Connections {
+        target: label.controller
+        enabled: label.hasFormula
+        function onFormulasDrawn() {
+            // (only the texts that wait for one: the others stay as they are)
+            if (label.formulaWaiting) { label.formulaWaiting = false; label.formulaRevision++ }
+        }
+    }
     function formula(latex) {
         const image = controller ? controller.formulaImage(latex, "" + baseColor, font.pixelSize) : ({})
+        if (image.waiting)
+            waitLater.restart()
         if (!image.url)
             return esc("$" + latex + "$")
         return "<img src=\"" + image.url + "\" width=\"" + image.width + "\" height=\"" + image.height
@@ -48,6 +61,7 @@ TextEdit {
     }
 
     function html() {
+        formulaRevision
         let out = ""
         for (const p of pieces) {
             const before = out.length
@@ -127,6 +141,8 @@ TextEdit {
     // "Later" as timers, not Qt.callLater: a list that is rebuilt destroys its texts before a
     // queued call runs, and a timer goes with its text.
     Timer { id: restyleLater; interval: 0; onTriggered: label.restyle() }
+    // (set apart from html(): a binding must not change what others depend on while it is read)
+    Timer { id: waitLater; interval: 0; onTriggered: label.formulaWaiting = true }
     Timer { id: underlinesLater; interval: 0; onTriggered: label.computeUnderlines() }
 
     Repeater {
