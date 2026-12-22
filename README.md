@@ -27,6 +27,8 @@ dailytodo/
   window_chrome.py           the app's header as the Windows title bar (Qt + Win32, no app logic)
   powerpoint.py              .pptx/.ppt -> PDF through PowerPoint (COM, via powerpoint_export.ps1)
   titles.py, thumbnails.py   fetching a web page's title / a video's preview picture
+  math_images.py             $formulas$ as pictures (matplotlib), cached in a folder
+  formula_worker.py          draws them in a helper process, so the window never waits for it
   core/                      plain Python, no Qt, no storage: models, days, resources, labels (tags),
                              references (@{..} / !{..}), notes, open questions, video timestamps and
                              timeline, presentations (reading notes/comments), resource graph layout,
