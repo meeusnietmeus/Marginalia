@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Iterator, Sequence
+from typing import Callable, Iterator, Sequence
 
 from ..core.notes import with_question_mark
 from ..core.references import referenced_resource_ids
 from ..core.resources import STATUSES, suggest_name
+from ..core.search_index import SearchRows
 from ..core.models import (
     DEFAULT_HIGHLIGHT_COLOR,
     Bookmark,
@@ -234,6 +235,7 @@ class SqliteTodoRepository(TodoRepository):
     backup_suffix = ".db"
 
     def __init__(self, db_path: str | Path):
+        self._path = None if str(db_path) == ":memory:" else str(db_path)
         with _translate_errors():
             self._conn = sqlite3.connect(db_path)
             self._conn.row_factory = sqlite3.Row
@@ -466,16 +468,35 @@ class SqliteTodoRepository(TodoRepository):
         with _translate_errors(), self._conn:
             self._conn.execute("UPDATE resources SET status = ? WHERE id = ?", (status, resource_id))
 
-    def list_workspace_notes(self, workspace_id: WorkspaceId) -> list[Note]:
-        with _translate_errors():
-            rows = self._conn.execute(
-                "SELECT n.id, n.resource_id, n.page, n.body, n.is_question, n.parent_id,"
-                " n.created_at, n.updated_at, n.highlight_id FROM notes n"
-                " JOIN resources r ON r.id = n.resource_id"
-                " WHERE r.workspace_id = ? ORDER BY n.id",
-                (workspace_id,),
-            ).fetchall()
-            return [_note(r) for r in rows]
+    def search_source(self, workspace_id: WorkspaceId) -> Callable[[], SearchRows]:
+        if self._path is None:  # in memory: nobody else can read it, so read it now
+            rows = self._search_rows(self._conn, workspace_id)
+            return lambda: rows
+
+        def read() -> SearchRows:
+            with _translate_errors(), closing(sqlite3.connect(self._path)) as conn:
+                return self._search_rows(conn, workspace_id)
+
+        return read
+
+    @staticmethod
+    def _search_rows(conn: sqlite3.Connection, workspace_id: WorkspaceId) -> SearchRows:
+        def rows(columns: str, table: str) -> list[tuple]:
+            cursor = conn.cursor()
+            cursor.row_factory = None  # plain tuples
+            return cursor.execute(
+                f"SELECT {columns} FROM {table} x JOIN resources r ON r.id = x.resource_id"
+                " WHERE r.workspace_id = ? ORDER BY x.id", (workspace_id,)).fetchall()
+
+        todos = conn.cursor()
+        todos.row_factory = None
+        return SearchRows(
+            rows("x.id, x.resource_id, x.page, x.body, x.is_question, x.parent_id, x.highlight_id, x.created_at", "notes"),
+            rows("x.id, x.resource_id, x.page, x.text, x.color, x.created_at", "highlights"),
+            rows("x.id, x.resource_id, x.page, x.title, x.created_at", "bookmarks"),
+            todos.execute("SELECT id, text, is_completed, date FROM todos WHERE workspace_id = ?",
+                          (workspace_id,)).fetchall(),
+        )
 
     def list_open_questions(self, workspace_id: WorkspaceId) -> list[Note]:
         with _translate_errors():

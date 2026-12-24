@@ -90,8 +90,7 @@ ToolBar {
                 Repeater {
                     model: [{ kind: "overview", text: "Overview" },
                             { kind: "questions", text: "Open questions" },
-                            { kind: "graph", text: "Resource graph" },
-                            { kind: "search", text: "Search" }]
+                            { kind: "graph", text: "Resource graph" }]
                     AppButton {
                         id: pageButton
                         required property var modelData

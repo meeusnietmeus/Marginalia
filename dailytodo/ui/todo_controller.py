@@ -80,7 +80,6 @@ from ..core import (
     read_annotations,
     recently_used,
     time_ago,
-    search_notes,
     unified_rows,
 )
 from ..powerpoint import ExportResult, convert_to_pptx, export_pdf
@@ -106,6 +105,7 @@ from .resource_graph import ResourceGraphModel
 from .open_questions import OpenQuestions
 from .resource_list_model import ResourceListModel
 from .tag_list_model import TagListModel
+from .workspace_search import Snapshot, WorkspaceSearch
 
 DAY_CHECK_INTERVAL_MS = 30_000
 RECENT_COUNT = 4  # how many resources "Jump back in" offers, unless chosen otherwise
@@ -181,6 +181,7 @@ class TodoController(QObject):
         export_presentation: Callable[[Path, Path], ExportResult] = export_pdf,  # injectable for tests
         convert_presentation: Callable[[Path, Path], ExportResult] = convert_to_pptx,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),  # injectable for tests
+        text_index: Path | None = None,  # the index of the text inside documents; None = don't search in it
     ):
         super().__init__(parent)
         self._data_dir = data_dir
@@ -240,6 +241,10 @@ class TodoController(QObject):
             parent=self,
         )
         self._resource_graph.error.connect(self.notify)
+        self._search = WorkspaceSearch(
+            self._search_snapshot, self.openResourceAtPage, self.tagRequested.emit, text_index, parent=self)
+        self._search.error.connect(self.notify)
+        self._searchable: dict[ResourceId, str] = {}  # resource -> file, as last told to the search
         self._resource_names: dict[int, str] = {}  # for inline references in todo text
         self._tag_names: dict[int, str] = {}
         self._all_tags: list[Tag] = []  # with their parents (the model only has the tree order)
@@ -773,6 +778,41 @@ class TodoController(QObject):
         return self._open_questions
 
     # ------------------------------------------------------------ presentations
+    @Property(QObject, constant=True)
+    def search(self) -> WorkspaceSearch:
+        """State of the search overlay (Space)."""
+        return self._search
+
+    def _search_snapshot(self) -> Snapshot:
+        resources, tags = self._resource_names, self._tag_names  # (replaced when they change, never edited)
+        return Snapshot(
+            self._repo.search_source(self._workspace_id), self._cards, self._all_tags,
+            lambda kind, ref_id: (resources if kind == "resource" else tags).get(ref_id),
+            self._searchable_files())
+
+    def _searchable_files(self) -> dict[ResourceId, str]:
+        """The file with the text of each document: a PDF, the PDF of a presentation, a flowchart."""
+        return {c.id: str(self._presentation_pdf(c)) if c.kind == "powerpoint" else c.uri
+                for c in self._cards.values() if c.kind in ("pdf", "powerpoint", "flowchart") and not c.missing}
+
+    @Slot(int, result="QVariantMap")
+    def todoPlace(self, todo_id: TodoId) -> dict:
+        """Where a todo is on the Overview: {"list": "timeline" | "backlog", "row"}. {} (and a message
+        saying why) when it isn't there: done long ago, or further ahead than the timeline goes."""
+        row = self._days.index_of(lambda day: any(t["id"] == todo_id for t in day.todos))
+        if row >= 0:
+            return {"list": "timeline", "row": row}
+        row = self._backlog.index_of(lambda todo: todo.id == todo_id)
+        if row >= 0:
+            return {"list": "backlog", "row": row}
+        todo = next((t for t in self._fetch(self._workspace_id) or [] if t.id == todo_id), None)
+        if todo is None:
+            self.notify.emit("That todo is not there any more")
+        else:
+            when = "in the backlog" if todo.day is None else f"on {todo.day.day} {todo.day:%b %Y}"
+            self.notify.emit(f"That todo is {'done' if todo.done else 'planned'} {when}, which the Overview doesn't show")
+        return {}
+
     def _presentation_pdf(self, card: ResourceCard, workspace_id: WorkspaceId | None = None) -> Path:
         """Where the PDF of a presentation lives: in the folder of its workspace (the default
         resource folder), else in the app's data folder; named like the presentation."""
@@ -1546,6 +1586,7 @@ class TodoController(QObject):
 
     def _forget_resource(self, resource_id: ResourceId) -> None:
         self._removed_resources.add(resource_id)
+        self._search.forget(resource_id)
         if self._client is not None:
             try:
                 self._client.forget_pdf(resource_id)
@@ -2008,17 +2049,6 @@ class TodoController(QObject):
             return
         self.notify.emit(f"Exported to {dest}")
 
-    @Slot(str, result="QVariantMap")
-    def searchNotes(self, term: str) -> dict:
-        """The notes, questions and answers of the open workspace that contain ``term`` (see
-        core.search_notes), for the search page."""
-        try:
-            notes = self._repo.list_workspace_notes(self._workspace_id)
-        except RepositoryError as exc:
-            self.notify.emit(f"Couldn't search: {exc}")
-            return {"total": 0, "groups": []}
-        return search_notes(notes, self._cards, term, plain=lambda body: to_edit_text(body, self._name_of))
-
     @Slot(int, str, result="QVariantMap")
     def unifiedNotes(self, resource_id: ResourceId, mode: str = "all") -> dict:
         """Everything written about a PDF / presentation as one ordered list (see
@@ -2109,6 +2139,10 @@ class TodoController(QObject):
         )
         self.resourceViewChanged.emit()
         self.recentChanged.emit()
+        searchable = {c.id: c.uri for c in cards if c.kind in ("pdf", "powerpoint", "flowchart")}
+        if searchable != self._searchable:
+            self._searchable = searchable
+            self._search.documents_changed()
         names = {r.id: r.name for r in resources}
         if names != self._resource_names:
             self._resource_names = names

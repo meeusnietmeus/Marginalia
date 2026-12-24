@@ -115,6 +115,17 @@ Item {
     property int markedTime: -1               // the moment that was jumped to (lit up for a while)
     Timer { id: markTimer; interval: 2600; onTriggered: view.markedTime = -1 }
 
+    // A place picked in the search: its moment, or the note among those about the whole video.
+    property int markedNote: -1
+    Timer { id: noteMarkTimer; interval: 4000; onTriggered: view.markedNote = -1 }
+    function reveal(place) {
+        if (place.page > 0) { Qt.callLater(() => goToPage(place.page)); return }
+        if (!(place.noteId > 0)) return
+        globalNotes.qa = place.isQuestion
+        markedNote = place.noteId
+        noteMarkTimer.restart()
+    }
+
     // Scroll to a timestamp (or the nearest moment before it) and light it up.
     function goToPage(seconds) {
         let target = -1
@@ -536,6 +547,8 @@ Item {
 
     // ----------------------------------------------------------------- right column: global
     GlobalNotes {
+        id: globalNotes
+        markedNote: view.markedNote
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -548,6 +561,7 @@ Item {
         delegate: EntryCard {
             id: globalEntry
             width: ListView.view.width
+            marked: noteId === view.markedNote
             controller: view.controller
             onEditRequested: view.openBox(isQuestion ? "question" : "note",
                                           { editId: noteId, text: view.controller.toEditText(body) })

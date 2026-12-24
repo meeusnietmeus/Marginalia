@@ -18,6 +18,13 @@ Item {
 
     clip: true
 
+    // Scroll to a todo and light it up, wherever it is (picked in the search).
+    function showTodo(todoId) {
+        const place = controller.todoPlace(todoId)
+        if (place.list === "timeline") dayView.showTodo(place.row, todoId)
+        else if (place.list === "backlog") backlogPanel.showTodo(place.row)
+    }
+
     // Left column: Jump back in (as tall as its rows, at most half the column; always visible)
     // over Library (the rest, peripheral).
     JumpBackIn {
@@ -42,6 +49,7 @@ Item {
     }
 
     BacklogPanel {
+        id: backlogPanel
         controller: page.controller
         width: page.sideWidth
         anchors.right: parent.right

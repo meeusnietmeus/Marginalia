@@ -96,7 +96,8 @@ def run(argv: list[str] | None = None) -> int:
             print(f"Could not open client state, continuing without: {exc}", file=sys.stderr)
             client_state = None
         controller = TodoController(
-            repo, parent=app, client_state=client_state, data_dir=db_path.parent
+            repo, parent=app, client_state=client_state, data_dir=db_path.parent,
+            text_index=db_path.with_suffix(".search.db"),
         )  # outlives the QML engine
     except RepositoryError as exc:
         print(f"Could not open storage: {exc}", file=sys.stderr)
@@ -104,6 +105,7 @@ def run(argv: list[str] | None = None) -> int:
     # client_state is not closed on quit: PDF tabs save their page while the app shuts down, and
     # every write is committed on its own anyway.
     app.aboutToQuit.connect(controller.backupOnQuit)  # (before the storage closes)
+    app.aboutToQuit.connect(controller.search.stop)
     app.aboutToQuit.connect(repo.close)
 
     engine = QQmlApplicationEngine()

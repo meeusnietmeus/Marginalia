@@ -46,7 +46,7 @@ ApplicationWindow {
     FocusClearTapHandler { hostWindow: root }
 
     // ---- navigation state ----
-    property string currentView: "overview"   // "overview", "questions", "graph", "search", or "tab" (an entry of `tabs`)
+    property string currentView: "overview"   // "overview", "questions", "graph", or "tab" (an entry of `tabs`)
     property int currentTab: -1               // index into `tabs` while currentView === "tab"
 
     property string settingsFolder: ""        // the workspace settings dialog's view of the setting
@@ -60,7 +60,7 @@ ApplicationWindow {
 
     // ---- recently used (Ctrl+Tab) ----
     // The pages and tabs in the order they were last shown, most recent first, as keys: "overview",
-    // "questions", "graph", "search" or "tab:<uid>". Closed tabs drop out when the list is used.
+    // "questions", "graph" or "tab:<uid>". Closed tabs drop out when the list is used.
     property var recentViews: ["overview"]
     function viewKey() { return currentView === "tab" ? (currentTab >= 0 && currentTab < tabs.count ? "tab:" + tabs.get(currentTab).uid : "") : currentView }
     function noteVisit() {
@@ -80,8 +80,7 @@ ApplicationWindow {
         const pages = {
             overview: { title: "Overview", icon: Theme.iconCalendar },
             questions: { title: "Open questions", icon: Theme.iconInfo, page: questionsPage },
-            graph: { title: "Resource graph", icon: Theme.iconLink, page: graphPage },
-            search: { title: "Search", icon: Theme.iconSearch }
+            graph: { title: "Resource graph", icon: Theme.iconLink, page: graphPage }
         }
         const current = viewKey()
         const list = []
@@ -145,6 +144,7 @@ ApplicationWindow {
                 const loader = tabRepeater.itemAt(i)
                 if (startPage > 0 && loader && loader.item)
                     loader.item.goToPage(startPage)
+                showPlace(i)
                 return
             }
         }
@@ -152,6 +152,17 @@ ApplicationWindow {
                       startPage: startPage, hasDocument: hasDocument, uid: nextTabUid++ })
         currentView = "tab"
         currentTab = tabs.count - 1
+        showPlace(currentTab)
+    }
+    // The exact place in a resource that was picked in the search: a note, a highlight, a node. Its
+    // tab gets it once it is there (a presentation may have to be exported first).
+    property var pendingPlace: null          // { resourceId, page, noteId, highlightId, nodeId, ... }
+    function showPlace(index) {
+        const place = pendingPlace
+        if (!place || place.resourceId !== tabs.get(index).resourceId || tabs.get(index).kind === "unified") return
+        pendingPlace = null
+        const loader = tabRepeater.itemAt(index)
+        if (loader && loader.item) loader.item.reveal(place)
     }
 
     // Called from Python when another start of the app hands this one a link (see instance.py).
@@ -265,7 +276,7 @@ ApplicationWindow {
         currentTab: root.currentTab
         onWorkspaceSelected: (id) => root.controller.setWorkspace(id)
         onCreateWorkspaceRequested: newWorkspace.open()
-        onViewRequested: (kind) => root.currentView = kind    // "overview" | "questions" | "graph" | "search"
+        onViewRequested: (kind) => root.currentView = kind    // "overview" | "questions" | "graph"
         onTabClicked: (index) => { root.currentView = "tab"; root.currentTab = index }
         onTabCloseClicked: (index) => root.closeTab(index)
         onWorkspaceSettingsRequested: workspaceSettings.open()
@@ -291,10 +302,9 @@ ApplicationWindow {
         anchors.topMargin: 10                // a little air under the navbar, on every page
         currentIndex: root.currentView === "overview" ? 0
                     : root.currentView === "questions" ? 1
-                    : root.currentView === "graph" ? 2
-                    : root.currentView === "search" ? 3 : 4 + root.currentTab
+                    : root.currentView === "graph" ? 2 : 3 + root.currentTab
 
-        OverviewPage { controller: root.controller; actions: resourceActions }
+        OverviewPage { id: overviewPage; controller: root.controller; actions: resourceActions }
         // Made when first opened, unloaded 5 minutes after they were left (the Overview stays).
         LazyPage {
             id: questionsPage
@@ -308,8 +318,6 @@ ApplicationWindow {
             onLoaded: if (tagToShow > -2) { item.showTag(tagToShow); tagToShow = -2 }
             sourceComponent: ResourceGraphPage { controller: root.controller; actions: resourceActions }
         }
-
-        SearchPage { controller: root.controller; actions: resourceActions }
 
         Repeater {
             id: tabRepeater
@@ -500,6 +508,21 @@ ApplicationWindow {
         onChosen: (key) => {
             root.showView(key)
             root.contentItem.forceActiveFocus()          // out of whatever field had the keyboard
+        }
+    }
+
+    // Space, on every page
+    SearchOverlay {
+        id: searchOverlay
+        controller: root.controller
+        blocked: tabSwitcher.open
+    }
+    Connections {
+        target: root.controller.search
+        function onPlaceChosen(resourceId, place) { root.pendingPlace = Object.assign({ resourceId: resourceId }, place) }
+        function onTodoChosen(todoId) {
+            root.currentView = "overview"
+            Qt.callLater(overviewPage.showTodo, todoId)      // once the page is laid out again
         }
     }
 

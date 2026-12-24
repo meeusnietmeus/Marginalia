@@ -8,7 +8,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from datetime import date
 from pathlib import Path
-from typing import Protocol, Sequence, runtime_checkable
+from typing import Callable, Protocol, Sequence, runtime_checkable
 
 from ..core.models import (
     DEFAULT_HIGHLIGHT_COLOR,
@@ -28,6 +28,8 @@ from ..core.models import (
     Workspace,
     WorkspaceId,
 )
+
+from ..core.search_index import SearchRows
 
 
 class RepositoryError(Exception):
@@ -129,8 +131,9 @@ class TodoRepository(ABC):
         they belong to their question."""
 
     @abstractmethod
-    def list_workspace_notes(self, workspace_id: WorkspaceId) -> list[Note]:
-        """Every note, question and answer of the workspace's resources, oldest first."""
+    def search_source(self, workspace_id: WorkspaceId) -> Callable[[], SearchRows]:
+        """A function that reads everything there is to search in. It is called on another thread, so it
+        must not share a connection with this repository."""
 
     @abstractmethod
     def list_open_questions(self, workspace_id: WorkspaceId) -> list[Note]:
