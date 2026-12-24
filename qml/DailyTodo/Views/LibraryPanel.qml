@@ -329,63 +329,56 @@ SideColumn {
     }
 
     // ---- resources: two-column grid ----
-    Flickable {
+    // Only the cards in view exist (and a few rows around them); the rest are made on scrolling there.
+    GridView {
+        id: resourceGrid
+        objectName: "libraryGrid"                // (for the tests)
         anchors.top: parent.top
         anchors.topMargin: library.searchSpace
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: !library.showTags && resourceRepeater.count > 0
+        visible: !library.showTags && count > 0
         opacity: library.contentOpacity
         enabled: library.revealed
         clip: true
-        contentHeight: resourceGrid.height
         boundsBehavior: Flickable.StopAtBounds
+        cellWidth: width / 2
+        cellHeight: 90
+        cacheBuffer: 3 * cellHeight
+        model: library.controller.resources
 
-        Grid {
-            id: resourceGrid
-            width: parent.width
-            columns: 2
-            readonly property real cellWidth: width / 2
-            readonly property real cellHeight: 90
+        delegate: Item {
+            id: cell
+            required property int resourceId
+            required property string name
+            required property string uri
+            required property string kind
+            required property string title
+            required property bool isPath
+            required property bool missing
+            required property var tagIds
 
-            Repeater {
-                id: resourceRepeater
-                model: library.controller.resources
+            width: resourceGrid.cellWidth
+            height: resourceGrid.cellHeight
 
-                delegate: Item {
-                    id: cell
-                    required property int resourceId
-                    required property string name
-                    required property string uri
-                    required property string kind
-                    required property string title
-                    required property bool isPath
-                    required property bool missing
-                    required property var tagIds
-
-                    width: resourceGrid.cellWidth
-                    height: resourceGrid.cellHeight
-
-                    ResourceCard {
-                        anchors.fill: parent
-                        anchors.margins: 6
-                        kind: cell.kind
-                        title: cell.title
-                        missing: cell.missing
-                        menuShown: library.cardMenuOpen && library.cardMenuFor === cell.resourceId
-                        onMenuRequested: (position) => {
-                            library.cardMenuFor = cell.resourceId
-                            library.actions.showMenu(cell.resourceId, this, position.x, position.y)
-                        }
-                        onClicked: {
-                            if (cell.missing) {
-                                library.actions.edit(cell.resourceId)
-                                return
-                            }
-                            library.controller.openResourceById(cell.resourceId)
-                        }
+            ResourceCard {
+                anchors.fill: parent
+                anchors.margins: 6
+                kind: cell.kind
+                title: cell.title
+                missing: cell.missing
+                menuShown: library.cardMenuOpen && library.cardMenuFor === cell.resourceId
+                onMenuRequested: (position) => {
+                    library.cardMenuFor = cell.resourceId
+                    library.actions.showMenu(cell.resourceId, this, position.x, position.y)
+                }
+                onClicked: {
+                    if (cell.missing) {
+                        library.actions.edit(cell.resourceId)
+                        return
                     }
+                    library.controller.openResourceById(cell.resourceId)
                 }
             }
         }
@@ -393,7 +386,7 @@ SideColumn {
 
     // ---- empty states ----
     Text {
-        visible: !library.showTags && resourceRepeater.count === 0
+        visible: !library.showTags && resourceGrid.count === 0
         opacity: library.contentOpacity
         anchors.fill: parent
         anchors.topMargin: library.searchSpace

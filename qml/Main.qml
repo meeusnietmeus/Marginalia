@@ -363,6 +363,13 @@ ApplicationWindow {
         FlowchartPage { controller: root.controller; actions: resourceActions }
     }
 
+    // The tags of the document whose tab (its pages, or its notes) is showing; none on other pages.
+    function documentTags() {
+        const tab = currentView === "tab" ? tabs.get(currentTab) : null
+        if (!tab || (tab.kind !== "pdf" && tab.kind !== "unified")) return []
+        return Array.from(controller.resourceInfo(tab.resourceId).tagIds || [])
+    }
+
     // A capture about a page that is no resource yet: make it first (the link and its title filled
     // in), then carry on with the capture.
     ResourceDialog {
@@ -373,11 +380,15 @@ ApplicationWindow {
         function ask(link, title, captureKind, captureSeconds) {
             kind = captureKind
             seconds = captureSeconds
+            documentTags = root.documentTags()
             openWithLink(link, title)
             // only here: which workspace it goes in, the open one unless another is picked
             chooseWorkspace = true
             workspaceId = root.controller.currentWorkspaceId
         }
+        // it starts with the tags of the document you are in (they are of the open workspace)
+        property var documentTags: []
+        onWorkspaceIdChanged: if (workspaceId === root.controller.currentWorkspaceId) selectedTags = documentTags
         property string created: ""          // the link of the resource just made from here
         onCreateRequested: (uri, name, tagIds, moveFile) => {
             // another workspace was picked: open it, and make the resource there
