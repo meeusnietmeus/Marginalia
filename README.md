@@ -180,7 +180,8 @@ brings the running window to the front instead of opening a second one.
 - **Resource graph:** a board with a card per top tag. A card is an outline of its sub-tags (they
   fold) and resources, and the links run between the cards. A link ends at the row that is shown for
   its resource, so a folded tag stands for everything in it; with many links only one band per pair
-  of cards is drawn, and hovering a row lights up its own lines. A click on a resource's link count
+  of cards is drawn, and hovering a resource lights up its own lines. Everything starts
+  folded, so opening the page only shows the titles of the cards. A click on a resource's link count
   pins them and unfolds what they lead to. Long cards go on in more columns and long lists end in
   "12 more", so a card is never a long strip. The layout is `core/resource_graph.py`; the page is
   `ResourceGraphPage` with `GraphCard`, `GraphRow`, `GraphTagPanel` (the tag tree and the progress

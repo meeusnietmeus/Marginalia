@@ -205,13 +205,6 @@ class ResourceGraphModel(QObject):
             return _box([(card.x, card.y, card.width, card.height)])
         return _box([(r.x, r.y, CARD_W, ROW_H) for r in self._under(f"t{tag}")])
 
-    @Slot(str, result="QVariantList")
-    def keysUnder(self, key: str) -> list:
-        """The keys of a row and of every row unfolded under it (a card title: the whole card)."""
-        card = next((c for c in self._board.cards if c.key == key), None)
-        rows = self._rows_in.get(card.tag, []) if card else self._under(key)
-        return list({key, *(r.key for r in rows)})
-
     def _under(self, key: str) -> list[BoardRow]:
         """A row and the ones unfolded under it."""
         at = self._row_of.get(key)
@@ -229,7 +222,7 @@ class ResourceGraphModel(QObject):
     def toggle(self, tag: int) -> None:
         """Fold or unfold a tag."""
         if self._graph:
-            self._folding.touched[tag] = not self._folding.is_open(self._graph, tag)
+            self._folding.touched[tag] = not self._folding.is_open(tag)
             self._place()
 
     @Slot(int)
@@ -245,21 +238,21 @@ class ResourceGraphModel(QObject):
 
     @Slot(bool)
     def setAllOpen(self, open_: bool) -> None:
-        """Unfold every tag, or fold them down to the cards; the cards are arranged anew for it."""
+        """Unfold every tag, or fold them all, cards included; the cards are arranged anew for it."""
         if not self._graph:
             return
-        self._folding = Folding({t: open_ or t in self._graph.tops for t in self._graph.held})
+        self._folding = Folding(dict.fromkeys(self._graph.held, True) if open_ else {})
         self._columns = arrange(self._graph, self._folding)
         self._place()
 
     @Property(bool, notify=laidOut)
     def allOpen(self) -> bool:
-        return self._graph is not None and all(self._folding.is_open(self._graph, t) for t in self._graph.held)
+        return self._graph is not None and all(self._folding.is_open(t) for t in self._graph.held)
 
     @Property(bool, notify=laidOut)
     def canFold(self) -> bool:
-        """Is there any sub-tag to fold?"""
-        return self._graph is not None and len(self._graph.held) > len(self._graph.tops)
+        """Is there anything to fold?"""
+        return self._graph is not None and bool(self._graph.held)
 
     @Slot("QVariantList")
     def reveal(self, resource_ids: list) -> None:

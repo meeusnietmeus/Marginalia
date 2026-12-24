@@ -31,7 +31,7 @@ from typing import Iterable, Mapping, Sequence
 PATH_SEP = " › "  # "Maths › Linear algebra"
 UNTAGGED = -1  # the "tag" of the resources without one
 
-CARD_W = 320.0
+CARD_W = 360.0
 GUTTER = 130.0  # between two columns: the links run here
 INNER_GAP = 34.0  # between the columns inside a long card
 CARD_GAP = 34.0  # between two cards in a column
@@ -40,7 +40,6 @@ ROW_H = 32.0  # a sub-tag or a resource
 CARD_FOOT = 10.0  # room under the last row
 FLOW = 22  # rows in a column of a card, more or less
 LIST_CAP = 8  # resources listed directly under one tag before "... more"
-OPEN_ALL_MAX = 40  # with at most this many resources, every tag starts unfolded
 BUSY = 36  # more lines than this between rows: draw them per pair of cards
 ASPECT = 1.6  # the board is made about this much wider than high
 
@@ -249,17 +248,14 @@ def build_graph(
 # ------------------------------------------------------------- what is shown
 @dataclass
 class Folding:
-    """What the user folded and unfolded. Whatever they didn't touch follows from the size of the
-    workspace: a small one is open, in a bigger one just the cards are."""
+    """What the user unfolded. Everything starts folded: just the titles of the cards."""
 
     touched: dict[int, bool] = field(default_factory=dict)  # tag -> open
     full: set[int] = field(default_factory=set)  # tags whose resources are all listed, past the cap
     extra: set[int] = field(default_factory=set)  # resources listed although they are past the cap
 
-    def is_open(self, graph: ResourceGraph, tag: int) -> bool:
-        if tag in self.touched:
-            return self.touched[tag]
-        return len(graph.nodes) <= OPEN_ALL_MAX or tag in graph.tops
+    def is_open(self, tag: int) -> bool:
+        return self.touched.get(tag, False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +322,7 @@ def _outline(graph: ResourceGraph, folding: Folding, top: int) -> list[tuple[str
     def walk(tag: int, indent: int) -> None:
         for child in graph.children.get(tag, ()):
             rows.append(("tag", child, indent))
-            if folding.is_open(graph, child):
+            if folding.is_open(child):
                 walk(child, indent + 1)
         members = graph.members.get(tag, ())
         shown = members
@@ -336,7 +332,7 @@ def _outline(graph: ResourceGraph, folding: Folding, top: int) -> list[tuple[str
         if len(members) > LIST_CAP + 1 and (len(shown) < len(members) or tag in folding.full):
             rows.append(("more", tag, indent))
 
-    if folding.is_open(graph, top):
+    if folding.is_open(top):
         walk(top, 0)
     return rows
 
@@ -373,7 +369,8 @@ def _card_size(columns: list[list[tuple[str, int, int]]]) -> tuple[float, float]
 def arrange(graph: ResourceGraph, folding: Folding) -> list[list[int]]:
     """Which card goes in which column, top to bottom. Cards that link a lot follow each other, the
     number of columns makes the board fill a wide window best, and columns that link a lot are
-    neighbours."""
+    neighbours. The cards count as unfolded for this, so there is room for them when they are."""
+    folding = Folding({**folding.touched, **dict.fromkeys(graph.tops, True)}, folding.full, folding.extra)
     if not graph.tops:
         return []
     top_of: dict[int, int] = {}
@@ -490,7 +487,7 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
         if kind == "tag":
             settle(id_, f"t{id_}")
             return BoardRow(f"t{id_}", kind, id_, top, indent, x, y, area.name, color, graph.held[id_],
-                            folding.is_open(graph, id_), by_status=graph.statuses[id_])
+                            folding.is_open(id_), by_status=graph.statuses[id_])
         full = id_ in folding.full
         hidden = [] if full else [m for m in graph.members[id_] if anchor[m] != f"r{m}"]
         for m in hidden:
@@ -507,7 +504,7 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
             card_width, card_height = _card_size(flow)
             key = f"t{top}"
             cards.append(BoardCard(top, key, area.name if area else "Untagged", area.color if area else -1,
-                                   graph.held[top], folding.is_open(graph, top), graph.statuses[top],
+                                   graph.held[top], folding.is_open(top), graph.statuses[top],
                                    left, y, card_width, card_height))
             spot[key] = (left, left + card_width, y + HEADER_H / 2)
             settle(top, key)
