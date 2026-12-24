@@ -17,7 +17,16 @@ SideColumn {
     // Keep the column open while a menu or the date picker is showing, or while typing here.
     property int openMenus: 0
     property int editing: 0
-    pinned: openMenus > 0 || editing > 0 || addInput.activeFocus
+    pinned: openMenus > 0 || editing > 0 || addInput.activeFocus || showing.running
+
+    // Open the column, scroll to a todo and light it up.
+    function showTodo(row) {
+        showing.restart()
+        list.positionViewAtIndex(row, ListView.Contain)
+        const item = list.itemAtIndex(row)
+        if (item) found.show(item.x, item.y, item.width, item.height)
+    }
+    Timer { id: showing; interval: 2600 }
 
     // The box slides open with the column; collapsed, the list moves up instead of leaving a gap.
     property real addSpace: backlog.revealed ? addInput.height + 10 : 0
@@ -50,6 +59,7 @@ SideColumn {
 
     ListView {
         id: list
+        FoundMark { id: found; parent: list.contentItem }
         anchors.top: parent.top
         anchors.topMargin: backlog.addSpace
         anchors.bottom: parent.bottom

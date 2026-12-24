@@ -21,8 +21,23 @@ Item {
         }
     }
 
+    // Scroll to a todo of the day in this row, and light it up.
+    function showTodo(row, todoId) {
+        dayList.positionViewAtIndex(row, ListView.Contain)
+        const day = dayList.itemAtIndex(row)
+        const item = day ? day.todoItem(todoId) : null
+        if (!item) return
+        const p = item.mapToItem(dayList.contentItem, 0, 0)
+        if (p.y < dayList.contentY + 20 || p.y + item.height > dayList.contentY + dayList.height - 20) {
+            dayList.contentY = p.y - dayList.height * 0.3
+            dayList.returnToBounds()
+        }
+        found.show(p.x - 6, p.y - 4, item.width + 12, item.height + 8)
+    }
+
     ListView {
         id: dayList
+        FoundMark { id: found; parent: dayList.contentItem }
         anchors.fill: parent
         clip: true
         model: view.controller ? view.controller.days : null

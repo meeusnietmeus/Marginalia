@@ -40,6 +40,27 @@ Item {
     property int startPage: 0
     function goToPage(page) {}               // the tab interface (a PDF's tab goes to a page)
     function openBox(kind, opts) {}
+    // A node picked in the search: select it and bring it to the middle. One that is folded away
+    // stays folded (that is part of the chart): the node it is folded under is shown.
+    property string nodeToShow: ""           // asked for before the chart was loaded
+    function reveal(place) {
+        nodeToShow = place.nodeId || ""
+        if (loaded) Qt.callLater(showWanted)
+    }
+    function showWanted() {
+        let id = nodeToShow
+        nodeToShow = ""
+        for (let i = 0; i < 100 && hidden[id]; i++) {
+            const e = edges.find(e => e.to === id)
+            if (!e) break
+            id = e.from
+        }
+        const n = id !== "" ? nodeOf(id) : null
+        if (!n) return
+        selectNode(id)
+        const z = Math.max(0.7, Math.min(1.2, zoom))
+        moveTo(z, viewCentre.x - (n.nx + n.nw / 2) * z, viewCentre.y - (n.ny + n.nh / 2) * z, true)
+    }
 
     onResourceIdChanged: if (resourceId >= 0) Qt.callLater(load)
     Component.onDestruction: save()
@@ -101,6 +122,7 @@ Item {
         if (!loaded) {
             loaded = true
             Qt.callLater(fit, false)
+            if (nodeToShow !== "") Qt.callLater(showWanted)
         }
         if (visible) forceActiveFocus()          // the keys work right away
     }

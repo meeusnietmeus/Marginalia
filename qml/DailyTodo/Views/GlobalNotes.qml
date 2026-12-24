@@ -11,6 +11,7 @@ ColumnLayout {
 
     property var session: null
     property Component delegate
+    property int markedNote: -1              // see SectionList
     property bool qa: false                  // showing the Q&A instead of the notes
     property string emptyNotes: "No global notes yet"
     property string emptyQuestions: "No global questions yet"
@@ -38,6 +39,7 @@ ColumnLayout {
         model: global.session ? (global.qa ? global.session.globalQuestions
                                            : global.session.globalNotes) : null
         delegate: global.delegate
+        markedNote: global.markedNote
         emptyText: global.qa ? global.emptyQuestions : global.emptyNotes
         Layout.fillWidth: true
         Layout.fillHeight: true

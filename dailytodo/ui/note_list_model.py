@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from PySide6.QtCore import Slot
+
 from ..core import DEFAULT_HIGHLIGHT_COLOR, Note, NoteId
 from .keyed_list_model import KeyedListModel
 
@@ -50,3 +52,8 @@ class NoteListModel(KeyedListModel[NoteEntry]):
         "quoteColor": "quote_color",
     }
     KEY = "id"
+
+    @Slot(int, result=int)
+    def rowOf(self, note_id: int) -> int:
+        """Where a note is in the list, or -1."""
+        return self.index_of(lambda row: row.id == note_id)

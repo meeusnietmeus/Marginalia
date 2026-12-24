@@ -23,6 +23,11 @@ Item {
     required property ListView listView
     required property Item overlay          // layer the add box floats in
 
+    function todoItem(todoId) {
+        const i = todos.findIndex(t => t.id === todoId)
+        return i >= 0 && todoRepeater.itemAt(i) ? todoRepeater.itemAt(i).todoRow : null
+    }
+
     signal revealRequested(Item item)        // "scroll so this item is visible"
 
     readonly property bool isPast: dayKind === "past"

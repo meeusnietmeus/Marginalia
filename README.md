@@ -29,13 +29,16 @@ dailytodo/
   titles.py, thumbnails.py   fetching a web page's title / a video's preview picture
   math_images.py             $formulas$ as pictures (matplotlib), cached in a folder
   formula_worker.py          draws them in a helper process, so the window never waits for it
+  text_worker.py             reads the text of documents for the search, in a helper process too
   core/                      plain Python, no Qt, no storage: models, days, resources, labels (tags),
                              references (@{..} / !{..}), notes, open questions, video timestamps and
                              timeline, presentations (reading notes/comments), resource graph layout,
-                             flowchart files (JSON Canvas), Markdown export
+                             flowchart files (JSON Canvas), Markdown export, searching
+                             (text_match.py: words, typos, snippets; search_index.py: ranking, filters)
   storage/                   persistence, no Qt
     base.py                  TodoRepository contract, BackupCapable, RepositoryError
     sqlite_repository.py     SQLite implementation (the central data)
+    text_index.py            the index of the text inside documents, in a file of its own
     client_state.py          per-machine UI state in its own SQLite file (last page, settings)
     factory.py               build_repository(): the one place that picks the storage
     backup.py, text_export.py
@@ -47,6 +50,7 @@ dailytodo/
     resource_graph.py       state of the "Resource graph" page: what is folded, and where the cards, rows
                              and links go (the data is prepared on a worker thread, see
                              core/resource_graph.py)
+    workspace_search.py      state of the search overlay; the searching happens on a thread of its own
 qml/
   Main.qml                   window shell: fixed pages, resource tabs, toasts
   DailyTodo/Style/           Theme singleton + icons/
@@ -62,6 +66,35 @@ Pages other than the Overview are made the first time they are shown, which keep
 Opening a resource always goes through `TodoController.openResourceById` / `openResourceAtPage`:
 the controller decides which tab it gets (PDF, presentation, video, flowchart or notes tab) and tells
 `Main.qml` with `pdfRequested`, `videoRequested`, `flowchartRequested` or `notesRequested`.
+
+## Search
+
+Space opens the search over any page or tab; Esc or a click beside it closes it. It looks through
+notes, questions and answers, highlights, the text inside documents, resources, tags, bookmarks and
+todos of the open workspace, while you type. Opening a result goes to the exact place: the page with
+the words lit up, the highlight, the moment of a video, the node of a flowchart, the day of a todo.
+
+| Key | |
+| --- | --- |
+| Up / Down, PageUp / PageDown | choose a result |
+| Enter | open it |
+| Tab / Shift+Tab | next / previous filter |
+| Alt+R / Alt+W | only what you can read / watch |
+| Alt+F | only match full words |
+
+The filter "Annotated" shows highlights with a note or question attached. Every word has to match (as a
+word, the start of one, or part of one), but some may match the name or tags of the resource instead:
+`algebra basis`. `"In quotes"` finds exactly that. When there is little to find, words that look like
+what you typed are added below the real matches.
+
+Space keeps its own meaning in a text field, on a control you reached with Tab (it presses it) and in an
+open dialog or menu; see the `Shortcut` in `SearchOverlay.qml`. In a PDF's reading mode PageUp / PageDown
+scroll.
+
+The text of PDFs, presentations (once PowerPoint has made their PDF) and flowcharts is read in the
+background by a helper process and kept in `todos.search.db`, next to the database: about 3 kB per page.
+It is not backed up and can be deleted at any time; it is then made again. Scanned pages have no text to
+find, and speaker notes and Word files are not searched.
 
 ## Presentations (PowerPoint)
 

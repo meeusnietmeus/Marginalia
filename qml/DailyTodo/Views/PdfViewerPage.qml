@@ -253,6 +253,45 @@ Item {
         const page = startPage > 0 ? startPage : controller.lastPdfPage(resourceId)
         if (!hasDocument) currentPage = Math.max(1, page)       // nothing to scroll: just the page
         else if (page > 1) Qt.callLater(() => goToPage(page))
+        if (placeToShow) Qt.callLater(() => reveal(placeToShow))
+    }
+
+    // ---- a place picked in the search ----
+    // { page, noteId, highlightId, isGlobal, isQuestion, rects }: go there and light it up for a while.
+    property var placeToShow: null           // asked for before the document was loaded
+    property int markedNote: -1
+    property var foundRects: []              // where the words searched for are, on foundPage
+    property int foundPage: 0
+    Timer {
+        id: foundTimer
+        interval: 4000
+        onTriggered: { view.markedNote = -1; view.glowHighlight = -1; view.foundPage = 0 }
+    }
+    function reveal(place) {
+        if (!resumed) { placeToShow = Object.assign({}, placeToShow, place); return }
+        placeToShow = null
+        foundTimer.restart()
+        if (place.page > 0 && place.page !== currentPage) goToPage(place.page)
+        if (place.noteId > 0) {
+            if (place.isGlobal) globalNotes.qa = place.isQuestion
+            markedNote = place.noteId
+        }
+        const highlight = place.highlightId > 0 ? highlightList.find(h => h.id === place.highlightId) : null
+        if (highlight) {
+            glowHighlight = highlight.id
+            if (highlight.rects.length > 0) scrollToPoint(highlight.page - 1, highlight.rects[0][0], highlight.rects[0][1])
+        }
+        if (place.rects && place.rects.length > 0) {
+            foundRects = place.rects
+            foundPage = place.page
+            scrollToPoint(place.page - 1, place.rects[0][0], place.rects[0][1])
+        }
+    }
+    Connections {
+        target: view.controller.search
+        function onLocated(id, page, rects) {
+            if (id === view.resourceId && view.hasDocument) view.reveal({ page: page, rects: rects })
+        }
     }
     // Written when the tab is closed (or the app quits). Never before the jump above has
     // happened, or a tab closed while still loading would overwrite the saved page with 1.
@@ -405,8 +444,8 @@ Item {
         onActivated: view.highlightSelection()
     }
 
-    // Reading mode: R toggles it. Inside it: Esc leaves, T pages / text, F the haze, Space and
-    // PageUp / PageDown scroll, the arrows turn the page.
+    // Reading mode: R toggles it. Inside it: Esc leaves, T pages / text, F the haze, PageUp /
+    // PageDown scroll, the arrows turn the page. (Space is the search, here as everywhere.)
     readonly property bool readingKeys: visible && reading && !noteBoxOpen && !searchOpen && !textBoxFocused
     Shortcut {
         sequence: "R"
@@ -429,12 +468,12 @@ Item {
         onActivated: view.readingHaze = !view.readingHaze
     }
     Shortcut {
-        sequences: ["Space", "PgDown"]
+        sequence: "PgDown"
         enabled: view.readingKeys
         onActivated: view.scrollReadingBy(view.scroller.height * 0.85)
     }
     Shortcut {
-        sequences: ["Shift+Space", "PgUp"]
+        sequence: "PgUp"
         enabled: view.readingKeys
         onActivated: view.scrollReadingBy(-view.scroller.height * 0.85)
     }
@@ -557,17 +596,21 @@ Item {
     function showSearchResult() {
         if (!searchOpen || searchCount === 0) return
         const link = searchModel.currentResultLink
-        const index = link.page
+        scrollToPoint(link.page, link.location.x, link.location.y)
+    }
+    // Scroll so that a point of a page (0-based; in PDF points) is a third of the way down.
+    function scrollToPoint(index, px, py) {
+        if (!hasDocument || textLayout) return       // (just the text: there is no such point)
         pages.positionViewAtIndex(index, ListView.Beginning)
         const item = pages.itemAtIndex(index)
         if (!item) return
         const points = doc.pagePointSize(index)
         const scale = (pages.contentWidth - 2 * pageMargin) / points.width
-        const y = item.y + pageGap / 2 + link.location.y * scale
+        const y = item.y + pageGap / 2 + py * scale
         const maxY = pages.originY + Math.max(0, pages.contentHeight - pages.height)
         pages.contentY = Math.max(pages.originY, Math.min(maxY, y - pages.height * 0.3))
         if (zoom > 1) {
-            const x = pageMargin + link.location.x * scale
+            const x = pageMargin + px * scale
             pages.contentX = Math.max(pages.originX, Math.min(pages.originX + pages.contentWidth - pages.width,
                                                               x - pages.width / 2))
         }
@@ -740,6 +783,7 @@ Item {
             required quoteColor
             width: ListView.view.width
             controller: view.controller
+            marked: noteId === view.markedNote
             onEditRequested: view.openBox(isQuestion ? "question" : "note",
                                           { editId: noteId, text: view.controller.toEditText(body) })
             onAnswerSubmitted: (text) => view.session.addAnswer(noteId, text)
@@ -818,6 +862,8 @@ Item {
 
         // Top part: global notes and global Q&A share one list; the switch picks which it shows.
         GlobalNotes {
+            id: globalNotes
+            markedNote: view.markedNote
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: 1
@@ -1762,6 +1808,26 @@ Item {
                     }
                 }
 
+                // The words that were searched for, when this page was opened from the search.
+                Repeater {
+                    parent: paper
+                    model: view.foundPage === pageItem.index + 1 ? view.foundRects : []
+                    Rectangle {
+                        required property var modelData
+                        parent: paper
+                        z: 2
+                        x: modelData[0] * selectionLayer.pageScale - 3
+                        y: modelData[1] * selectionLayer.pageScale - 2
+                        width: modelData[2] * selectionLayer.pageScale + 6
+                        height: modelData[3] * selectionLayer.pageScale + 4
+                        radius: 4
+                        color: Qt.alpha("#ff9a1f", 0.30)
+                        border.width: 2
+                        border.color: "#ff7a1a"
+                        NumberAnimation on opacity { from: 0; to: 1; duration: 260 }
+                    }
+                }
+
                 // The search matches: every one marked, the current one outlined and stronger.
                 // (Measured as plain rectangles by Python, like the highlights.) Drawn over the
                 // page like the highlights, and above them.
@@ -2123,6 +2189,7 @@ Item {
         // Notes of the page being viewed (add them with the N key).
         SectionList {
             title: "Notes"
+            markedNote: view.markedNote
             badge: "p. " + view.currentPage
             loading: view.session ? view.session.loading : false
             model: view.session ? view.session.notes : null
@@ -2136,6 +2203,7 @@ Item {
         // Questions of the page (Q key), each followed by its answers.
         SectionList {
             title: "Q&A"
+            markedNote: view.markedNote
             loading: view.session ? view.session.loading : false
             model: view.session ? view.session.questions : null
             delegate: entryDelegate

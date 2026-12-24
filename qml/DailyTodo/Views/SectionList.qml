@@ -17,6 +17,16 @@ ColumnLayout {
     property alias delegate: list.delegate
     readonly property alias count: list.count
 
+    // A note to bring into view as soon as the list has it, or -1 (its card lights itself up).
+    property int markedNote: -1
+    onMarkedNoteChanged: Qt.callLater(showMarked)
+    onCountChanged: if (markedNote >= 0) Qt.callLater(showMarked)
+    onModelChanged: if (markedNote >= 0) Qt.callLater(showMarked)
+    function showMarked() {
+        const row = markedNote >= 0 && list.model ? list.model.rowOf(markedNote) : -1
+        if (row >= 0) list.positionViewAtIndex(row, ListView.Contain)
+    }
+
     spacing: 10
 
     SectionTitle {
