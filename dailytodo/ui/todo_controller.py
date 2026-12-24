@@ -1151,7 +1151,9 @@ class TodoController(QObject):
     @Slot(str, int, result=int)
     def createFlowchart(self, name: str, attach_to: int = -1) -> int:
         """Make an empty flowchart (its file in the workspace's folder), attached to a document
-        when ``attach_to`` is one, and open it. Returns its id, or -1."""
+        when ``attach_to`` is one (it starts with that document's tags), and open it. Returns its
+        id, or -1."""
+        document = self._cards.get(attach_to)
         name = name.strip() or "Flowchart"
         try:
             path = write_text_unique(
@@ -1162,8 +1164,9 @@ class TodoController(QObject):
             self.notify.emit(f"Couldn't make the flowchart file: {exc.strerror or exc}")
             return -1
         try:
-            resource = self._repo.add_resource(self._workspace_id, str(path), name)
-            if attach_to >= 0 and attach_to in self._cards:
+            resource = self._repo.add_resource(
+                self._workspace_id, str(path), name, list(document.tag_ids) if document else [])
+            if document is not None:
                 self._repo.set_resource_attachment(resource.id, attach_to)
         except RepositoryError as exc:
             path.unlink(missing_ok=True)

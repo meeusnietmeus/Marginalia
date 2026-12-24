@@ -226,6 +226,13 @@ class ControllerTest(unittest.TestCase):
         self.ctl.setAttachment(chart, -1)
         self.assertEqual(self.ctl.flowchartsOf(self.doc), [])
 
+    def test_a_new_chart_gets_the_tags_of_its_document(self):
+        tag = self.ctl.createTag("Biology", -1)
+        info = self.ctl.resourceInfo(self.doc)
+        self.ctl.updateResource(self.doc, info["uri"], info["name"], [tag])
+        self.assertEqual(self.ctl.resourceInfo(self.ctl.createFlowchart("Map", self.doc))["tagIds"], [tag])
+        self.assertEqual(self.ctl.resourceInfo(self.ctl.createFlowchart("Loose", -1))["tagIds"], [])
+
     def test_rename_keeps_the_rest(self):
         chart = self.ctl.createFlowchart("Old", self.doc)
         uri = self.ctl.resourceInfo(chart)["uri"]
