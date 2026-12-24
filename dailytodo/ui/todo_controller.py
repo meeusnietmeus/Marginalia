@@ -137,6 +137,7 @@ class TodoController(QObject):
 
     notify = Signal(str)  # short messages for the UI to show as a toast
     workspaceChanged = Signal()
+    holidayLookChanged = Signal()
     backupSettingsChanged = Signal()
     workspaceFolderChanged = Signal()  # the active workspace's folder was moved
     todoOrderChanged = Signal()  # the sort order of the timeline or the backlog (or "done last")
@@ -1930,6 +1931,23 @@ class TodoController(QObject):
         if on != self.backupOnClose:
             self._save_app_setting(self.BACKUP_ON_CLOSE_KEY, "1" if on else "0")
             self.backupSettingsChanged.emit()
+
+    # ---- the holiday look (qml/DailyTodo/Style/Holiday.qml): on until it is switched off ----
+    HOLIDAY_LOOK_KEY = "holiday_look"
+    _holiday_look: bool | None = None  # as switched in this run: also works when nothing can be saved
+
+    @Property(bool, notify=holidayLookChanged)
+    def holidayLook(self) -> bool:
+        if self._holiday_look is None:
+            self._holiday_look = self._app_setting(self.HOLIDAY_LOOK_KEY) != "0"
+        return self._holiday_look
+
+    @Slot(bool)
+    def setHolidayLook(self, on: bool) -> None:
+        if on != self.holidayLook:
+            self._holiday_look = on
+            self._save_app_setting(self.HOLIDAY_LOOK_KEY, "1" if on else "0")
+            self.holidayLookChanged.emit()
 
     def _make_backup(self) -> Path:
         """Back up into the backup folder, then drop the oldest ones. Raises RepositoryError / OSError."""

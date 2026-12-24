@@ -13,7 +13,9 @@ AppDialog {
     property real pdfScrollSpeed: 1.5
     property bool backupOnClose: false
     property int backupKeep: 10               // 0: keep them all
+    property bool holidayLook: false
 
+    signal holidayLookToggled(bool on)
     signal exportClicked()
     signal pdfScrollSpeedPicked(real speed)
     signal backupOnCloseToggled(bool on)
@@ -42,6 +44,21 @@ AppDialog {
                     iconSource: Theme.iconClose
                     fallbackText: "×"
                     onClicked: dialog.close()
+                }
+            }
+
+            // ---- the holiday look ----
+            SettingsSection {
+                title: "Appearance"
+                Layout.fillWidth: true
+
+                SettingsRow {
+                    label: "Holiday look"
+                    hint: "Winter colours, a string of lights and a little snow"
+                    AppCheckBox {
+                        checked: dialog.holidayLook
+                        onToggled: dialog.holidayLookToggled(checked)
+                    }
                 }
             }
 

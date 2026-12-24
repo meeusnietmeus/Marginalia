@@ -6,7 +6,7 @@ import QtQuick
 QtObject {
     // ---- surfaces ----
     readonly property color window: "#2b2118"          // app background (dark bark brown)
-    readonly property color toolbar: "#33261c"
+    readonly property color toolbar: Holiday.on ? Holiday.toolbar : "#33261c"
     readonly property color border: "#4a3a2c"
     readonly property color card: "#3a2d22"            // future days
     readonly property color cardToday: "#2f4a36"       // today (dark green tint)
@@ -59,9 +59,9 @@ QtObject {
     readonly property color danger: "#f29b9b"          // pastel red: delete hover
 
     // ---- accent (forest green) ----
-    readonly property color accent: "#4f9d5d"
-    readonly property color accentHover: "#5fb06d"
-    readonly property color accentPressed: "#3f7a4d"
+    readonly property color accent: Holiday.on ? Holiday.accent : "#4f9d5d"
+    readonly property color accentHover: Holiday.on ? Holiday.accentHover : "#5fb06d"
+    readonly property color accentPressed: Holiday.on ? Holiday.accentPressed : "#3f7a4d"
     readonly property color accentText: "#ffffff"
     readonly property color todayBadge: "#3f7a4d"      // pill behind "Today"
     readonly property color todayBadgeText: "#e3f5e7"
@@ -83,8 +83,8 @@ QtObject {
 
     // ---- instrument look (Overview): hairlines, rings, tick marks, serif titles ----
     readonly property string serifFont: "Georgia"
-    readonly property color hairline: Qt.rgba(1.0, 0.92, 0.82, 0.08)       // card borders, rules
-    readonly property color hairlineStrong: Qt.rgba(1.0, 0.92, 0.82, 0.18) // ... when hovered
+    readonly property color hairline: Holiday.on ? Holiday.hairline : Qt.rgba(1.0, 0.92, 0.82, 0.08)       // card borders, rules
+    readonly property color hairlineStrong: Holiday.on ? Holiday.hairlineStrong : Qt.rgba(1.0, 0.92, 0.82, 0.18) // ... when hovered
     readonly property color panel: "#2f241b"           // a card on the canvas
     readonly property color panelRaised: "#382b20"     // its lighter top edge
     readonly property color canvasDot: Qt.rgba(1.0, 0.92, 0.82, 0.07)      // the dot grid
@@ -110,8 +110,8 @@ QtObject {
     readonly property color shadow: Qt.rgba(0, 0, 0, 0.42)
     readonly property color well: "#1f1812"            // inside an inset field
     readonly property color focusRing: Qt.rgba(0.38, 0.76, 0.48, 0.75)
-    readonly property color accentTop: "#5fae6c"       // a raised green button: lighter at the top
-    readonly property color accentBottom: "#437f50"
+    readonly property color accentTop: Holiday.on ? Holiday.accentTop : "#5fae6c"       // a raised green button: lighter at the top
+    readonly property color accentBottom: Holiday.on ? Holiday.accentBottom : "#437f50"
 
     // ---- day list: git-graph gutter on the left ----
     readonly property real graphX: 30                  // x of the vertical line's centre

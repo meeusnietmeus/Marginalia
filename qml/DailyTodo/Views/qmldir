@@ -57,6 +57,7 @@ CapsLabel 1.0 CapsLabel.qml
 PillLabel 1.0 PillLabel.qml
 DotGrid 1.0 DotGrid.qml
 Backdrop 1.0 Backdrop.qml
+HolidayDecor 1.0 HolidayDecor.qml
 AmbientBackdrop 1.0 AmbientBackdrop.qml
 SectionTitle 1.0 SectionTitle.qml
 NoteBox 1.0 NoteBox.qml
