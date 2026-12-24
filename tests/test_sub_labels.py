@@ -196,7 +196,7 @@ class LabelControllerTest(unittest.TestCase):
         areas = {a["name"]: a["count"] for a in graph.areas}
         self.assertEqual(areas, {"Algebra": 1, "Biology": 1, "Maths": 2})
         nodes = {n["name"]: n for n in graph.nodes}
-        self.assertEqual(nodes["In algebra"]["region"], self.algebra)   # drawn in its own tag
+        self.assertEqual(nodes["In algebra"]["home"], self.algebra)   # listed under its own tag
         self.assertEqual(nodes["In algebra"]["tags"], ["Algebra", "Maths"])
 
 
