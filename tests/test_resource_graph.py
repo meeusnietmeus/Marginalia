@@ -1,10 +1,12 @@
+"""The resource graph without its page: what is listed where, folding, the layout, and the model."""
 import threading
 import unittest
 
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QGuiApplication
 
-from dailytodo.core import UNTAGGED, GraphResource, GraphTag, build_graph, find_clusters, layout_cluster
+from dailytodo.core import UNTAGGED, Folding, GraphResource, GraphTag, arrange, build_graph, lay_out, merge_links
+from dailytodo.core.resource_graph import BUSY, CARD_W, FLOW, HEADER_H, LIST_CAP, OPEN_ALL_MAX, ROW_H
 from dailytodo.storage import SqliteTodoRepository
 from dailytodo.ui import TodoController
 
@@ -15,105 +17,192 @@ def wait(ms):
     loop.exec()
 
 
-class ClustersTest(unittest.TestCase):
-    def test_clusters_are_connected_components_biggest_first(self):
-        clusters, edges = find_clusters(range(1, 8), [(1, 2), (2, 3), (5, 6)])
-        self.assertEqual([sorted(c) for c in clusters], [[1, 2, 3], [5, 6], [4], [7]])
-        self.assertEqual(len(edges), 3)
+def board_of(graph, folding=None):
+    folding = folding or Folding()
+    return lay_out(graph, folding, arrange(graph, folding))
 
-    def test_cycles_and_mutual_links_end_and_merge(self):
-        clusters, edges = find_clusters([1, 2, 3], [(1, 2), (2, 3), (3, 1), (2, 1)])
-        self.assertEqual([sorted(c) for c in clusters], [[1, 2, 3]])
-        self.assertEqual(len(edges), 3)  # 1-2 once, even though it is linked both ways
-        both = edges[(1, 2)]
-        self.assertTrue(both.a_to_b and both.b_to_a)
+
+def many(count, tag=1, start=0):
+    return [GraphResource(start + i, f"Doc {start + i:03}", "pdf", own=(tag,) if tag else ()) for i in range(count)]
+
+
+class LinksTest(unittest.TestCase):
+    def test_mutual_links_merge(self):
+        edges = merge_links([1, 2, 3], [(1, 2), (2, 3), (3, 1), (2, 1)])
+        self.assertEqual([(e.a, e.b, e.a_to_b, e.b_to_a) for e in edges],
+                         [(1, 2, True, True), (1, 3, False, True), (2, 3, True, False)])
 
     def test_links_to_unknown_resources_and_self_links_are_dropped(self):
-        clusters, edges = find_clusters([1, 2], [(1, 1), (1, 99), (99, 2)])
-        self.assertEqual(edges, {})
-        self.assertEqual(len(clusters), 2)
-
-    def test_a_dense_graph_is_one_cluster_with_each_link_kept_once(self):
-        links = [(a, b) for a in range(30) for b in range(a + 1, 30)]
-        links += [(b, a) for a, b in links]  # and every one of them again, reversed
-        clusters, edges = find_clusters(range(30), links)
-        self.assertEqual(len(clusters), 1)
-        self.assertEqual(len(edges), 30 * 29 // 2)
-    def test_layout_is_deterministic_and_keeps_every_resource(self):
-        members = list(range(10))
-        edges = [(i, i + 1) for i in range(9)]
-        first = layout_cluster(members, edges)
-        self.assertEqual(first, layout_cluster(members, edges))
-        self.assertEqual(sorted(first), members)
-        self.assertEqual(len(set(first.values())), 10)  # nothing on top of anything else
+        self.assertEqual(merge_links([1, 2], [(1, 1), (1, 99), (99, 2)]), ())
 
 
 class BuildTest(unittest.TestCase):
     # Maths > Linear algebra, and Thesis
-    TAGS = [GraphTag(1, "Maths"), GraphTag(2, "Linear algebra", 1), GraphTag(3, "Thesis")]
+    TAGS = [GraphTag(1, "Maths"), GraphTag(2, "Linear algebra", 1), GraphTag(3, "Thesis"), GraphTag(4, "Empty", 1)]
 
     def graph(self):
         resources = [
-            GraphResource(10, "Lecture 4", "pdf", tags=("Linear algebra", "Maths"), own=(2,)),
+            GraphResource(10, "Lecture 4", "pdf", tags=("Linear algebra", "Maths"), own=(2,), status="finished"),
             GraphResource(11, "Eigen video", "video", tags=("Linear algebra", "Maths"), own=(2,)),
             GraphResource(12, "Calculus notes", "pdf", tags=("Maths",), own=(1,)),
-            # tagged twice: drawn in the more specific region, counted in both
+            # tagged twice: listed under the more specific tag, counted in both
             GraphResource(13, "Both", "web", tags=("Linear algebra", "Maths", "Thesis"), own=(3, 2)),
             GraphResource(14, "Outline", "word", tags=("Thesis",), own=(3,)),
             GraphResource(15, "Loner", "web"),
         ]
         return build_graph(resources, [(10, 11), (11, 14)], self.TAGS)
 
-    def test_every_resource_is_drawn_in_the_region_of_its_most_specific_tag(self):
+    def test_every_resource_is_listed_once_under_its_most_specific_tag(self):
         graph = self.graph()
-        self.assertEqual(len(graph.nodes), 6)  # linked or not
-        home = {n.id: n.region for n in graph.nodes}
-        self.assertEqual(home, {10: 2, 11: 2, 12: 1, 13: 2, 14: 3, 15: UNTAGGED})
-        regions = {r.tag: r for r in graph.regions}
-        self.assertEqual(set(regions), {1, 2, 3, UNTAGGED})
-        for n in graph.nodes:  # inside its region
-            r = regions[n.region]
-            self.assertTrue(r.x <= n.x <= r.x + r.width and r.y <= n.y <= r.y + r.height, n.name)
+        self.assertEqual({n.id: n.home for n in graph.nodes}, {10: 2, 11: 2, 12: 1, 13: 2, 14: 3, 15: UNTAGGED})
+        rows = [r for r in board_of(graph).rows if r.type == "resource"]
+        self.assertEqual(sorted(r.id for r in rows), [10, 11, 12, 13, 14, 15])
 
-    def test_a_sub_tag_region_sits_inside_its_tag_and_shares_its_colour(self):
-        regions = {r.tag: r for r in self.graph().regions}
-        outer, inner = regions[1], regions[2]
-        self.assertTrue(outer.x < inner.x and inner.x + inner.width < outer.x + outer.width)
-        self.assertTrue(outer.y < inner.y and inner.y + inner.height < outer.y + outer.height)
-        self.assertEqual((inner.depth, inner.color), (1, outer.color))
-        self.assertNotEqual(regions[3].color, outer.color)
-        self.assertEqual((outer.size, inner.size), (4, 3))
+    def test_a_card_is_an_outline_of_its_tag(self):
+        rows = [(r.type, r.name, r.indent) for r in board_of(self.graph()).rows if r.card == 1]
+        self.assertEqual(rows, [
+            ("tag", "Linear algebra", 0),
+            ("resource", "Eigen video", 1),  # the most links first
+            ("resource", "Lecture 4", 1),
+            ("resource", "Both", 1),
+            ("resource", "Calculus notes", 0),
+        ])
 
-    def test_the_legend_lists_every_tag_in_tree_order_with_its_count(self):
-        areas = self.graph().areas
-        self.assertEqual([(a.name, a.depth, a.count) for a in areas],
-                         [("Maths", 0, 4), ("Linear algebra", 1, 3), ("Thesis", 0, 2)])
-        self.assertEqual(areas[1].path, "Maths › Linear algebra")
-
-    def test_links_between_regions_are_kept(self):
+    def test_a_family_shares_its_colour_and_other_families_are_told(self):
         graph = self.graph()
-        self.assertEqual([(e.a, e.b) for e in graph.edges], [(10, 11), (11, 14)])
+        cards = {c.tag: c for c in board_of(graph).cards}
+        node = {n.id: n for n in graph.nodes}
+        self.assertEqual(node[10].color, cards[1].color)
+        self.assertNotEqual(cards[3].color, cards[1].color)
+        self.assertEqual((node[13].others, node[10].others), ((cards[3].color,), ()))
+        self.assertEqual(node[13].path, "Maths › Linear algebra")
 
-    def test_regions_and_resources_do_not_overlap(self):
+    def test_counts(self):
         graph = self.graph()
-        tops = [r for r in graph.regions if r.depth == 0]
-        for i, a in enumerate(tops):
-            for b in tops[i + 1:]:
-                apart = (a.x + a.width <= b.x or b.x + b.width <= a.x
-                         or a.y + a.height <= b.y or b.y + b.height <= a.y)
-                self.assertTrue(apart, (a.name, b.name))
-        spots = [(round(n.x), round(n.y)) for n in graph.nodes]
-        self.assertEqual(len(set(spots)), len(spots))
+        self.assertEqual([(a.name, a.depth, a.count, a.has_children) for a in graph.areas],
+                         [("Maths", 0, 4, True), ("Empty", 1, 0, False), ("Linear algebra", 1, 3, False),
+                          ("Thesis", 0, 2, False)])
+        self.assertEqual({c.name: c.count for c in board_of(graph).cards}, {"Maths": 4, "Thesis": 1, "Untagged": 1})
+        self.assertEqual(graph.statuses[1], {"finished": 1, "unopened": 3})
 
     def test_damaged_tags_still_build(self):
         loop = [GraphTag(1, "A", 2), GraphTag(2, "B", 1), GraphTag(3, "C", 99)]
         graph = build_graph([GraphResource(1, "x", "web", own=(1,)), GraphResource(2, "y", "web", own=(3,))],
                             [], loop)
-        self.assertEqual(len(graph.nodes), 2)
+        self.assertEqual(sum(r.type == "resource" for r in board_of(graph).rows), 2)
 
     def test_empty_workspace(self):
         graph = build_graph([], [])
-        self.assertEqual((graph.nodes, graph.edges, graph.regions), ((), (), ()))
+        board = board_of(graph)
+        self.assertEqual((graph.nodes, board.cards, board.links, board.width, board.height), ((), (), (), 0.0, 0.0))
+
+
+class LayoutTest(unittest.TestCase):
+    def big(self, links=()):
+        """Four top tags with three levels under each, and 240 resources over all of them."""
+        tags, resources = [], []
+        for top in range(4):
+            ids = [top * 10 + k for k in range(1, 7)]
+            parents = [None, ids[0], ids[0], ids[1], ids[3], ids[2]]
+            tags += [GraphTag(i, f"Tag {i}", p) for i, p in zip(ids, parents)]
+            for i in ids:
+                resources += many(10, i, len(resources))
+        return build_graph(resources, links, tags)
+
+    def everything(self, graph):
+        return Folding({t: True for t in graph.held})
+
+    def test_a_big_workspace_starts_with_its_sub_tags_folded(self):
+        self.assertFalse([r for r in board_of(self.big()).rows if r.indent > 0])
+        small = build_graph(many(OPEN_ALL_MAX, 2), [], [GraphTag(1, "A"), GraphTag(2, "B", 1)])
+        self.assertTrue([r for r in board_of(small).rows if r.type == "resource"])
+
+    def test_a_folded_tag_takes_over_the_links_of_what_is_in_it(self):
+        tags = [GraphTag(1, "A"), GraphTag(2, "Sub", 1), GraphTag(3, "B")]
+        graph = build_graph(many(3, 2) + many(1, 3, 10), [(0, 10), (10, 1), (0, 1)], tags)
+        opened = {(k.a, k.b, k.count) for k in board_of(graph).links}
+        self.assertEqual(opened, {("r0", "r10", 1), ("r1", "r10", 1), ("r0", "r1", 1)})
+        (folded,) = board_of(graph, Folding({2: False})).links  # (and the one inside it is gone)
+        self.assertEqual(({folded.a, folded.b}, folded.count), ({"t2", "r10"}, 2))
+        self.assertEqual(folded.heads.count("Z"), 2)  # one goes there, the other comes from there
+        (card,) = board_of(graph, Folding({1: False})).links
+        self.assertEqual({card.a, card.b}, {"t1", "r10"})
+
+    def test_a_long_list_is_cut_and_the_rest_can_be_shown(self):
+        graph = build_graph(many(30), [(29, 28)], [GraphTag(1, "A")])
+        rows = board_of(graph).rows
+        self.assertEqual([r.id for r in rows[:2]], [28, 29])  # linked ones come first
+        self.assertEqual((len(rows), rows[-1].type, rows[-1].name), (LIST_CAP + 1, "more", f"{30 - LIST_CAP} more"))
+        found = board_of(graph, Folding(extra={20})).rows
+        self.assertIn(20, [r.id for r in found if r.type == "resource"])
+        full = board_of(graph, Folding(full={1})).rows
+        self.assertEqual(sum(r.type == "resource" for r in full), 30)
+        self.assertEqual(full[-1].name, "Show fewer")
+        nine = build_graph(many(LIST_CAP + 1), [], [GraphTag(1, "A")])
+        self.assertFalse([r for r in board_of(nine).rows if r.type == "more"])  # never "1 more"
+
+    def test_no_card_is_a_long_strip(self):
+        graph = self.big()
+        tag = GraphTag(1, "A")
+        loaded = build_graph(many(300), [], [tag])
+        for board in (board_of(graph, self.everything(graph)), board_of(loaded, Folding(full={1}))):
+            for card in board.cards:
+                self.assertLessEqual(card.height, HEADER_H + (FLOW + 6) * ROW_H, card.name)
+                self.assertLess(card.height / card.width, 2.8, card.name)
+
+    def test_a_further_column_says_which_tag_goes_on_there(self):
+        tags = [GraphTag(1, "A"), GraphTag(2, "B", 1), GraphTag(3, "C", 2)]
+        rows = board_of(build_graph(many(40, 3), [], tags), Folding(full={3})).rows
+        path = [r for r in rows if r.type == "path"]
+        self.assertEqual([p.name for p in path], ["B › C"])
+        self.assertEqual(path[0].y, HEADER_H)
+
+    def test_nothing_overlaps(self):
+        graph = self.big()
+        for folding in (Folding(), self.everything(graph)):
+            board = board_of(graph, folding)
+            boxes = [(c.x, c.y, c.width, c.height) for c in board.cards]
+            rows = [(r.x, r.y, CARD_W, ROW_H) for r in board.rows]
+            for group in (boxes, rows):
+                for i, (x, y, w, h) in enumerate(group):
+                    for x2, y2, w2, h2 in group[i + 1:]:
+                        self.assertTrue(x + w <= x2 or x2 + w2 <= x or y + h <= y2 or y2 + h2 <= y)
+            card_of = {c.tag: c for c in board.cards}
+            for r in board.rows:  # inside its card
+                c = card_of[r.card]
+                self.assertTrue(c.x <= r.x and r.x + CARD_W <= c.x + c.width and r.y + ROW_H <= c.y + c.height)
+            self.assertEqual(board.width, max(x + w for x, _, w, _ in boxes))
+            self.assertEqual(board.height, max(y + h for _, y, _, h in boxes))
+            self.assertEqual(len({r.key for r in board.rows}), len(board.rows))
+
+    def test_folding_leaves_what_comes_before_it_in_place(self):
+        graph = self.big()
+        columns = arrange(graph, Folding())
+        before = lay_out(graph, Folding(), columns)
+        tag = next(r for r in before.rows if r.type == "tag")
+        after = lay_out(graph, Folding({tag.id: True}), columns)
+        spot = {r.key: (r.x, r.y) for r in after.rows}
+        for row in before.rows[: before.rows.index(tag) + 1]:
+            self.assertEqual(spot[row.key], (row.x, row.y))
+        self.assertGreater(len(after.rows), len(before.rows))
+
+    def test_cards_that_link_a_lot_are_neighbours(self):
+        tags = [GraphTag(i, f"T{i}") for i in range(1, 6)]
+        resources = [r for i in range(1, 6) for r in many(9, i, i * 100)]
+        links = [(100 + k, 500 + k) for k in range(9)]
+        columns = arrange(build_graph(resources, links, tags), Folding())
+        at = {t: i for i, column in enumerate(columns) for t in column}
+        self.assertLessEqual(abs(at[1] - at[5]), 1)
+
+    def test_too_many_lines_are_drawn_per_pair_of_cards(self):
+        tags = [GraphTag(1, "A"), GraphTag(2, "B")]
+        resources = many(8) + many(8, 2, 10)
+        links = [(a, 10 + b) for a in range(8) for b in range(8)]
+        few = board_of(build_graph(resources, links[:BUSY], tags))
+        self.assertEqual((len(few.links), few.bands), (BUSY, ()))
+        busy = board_of(build_graph(resources, links, tags))
+        self.assertEqual(len(busy.links), 64)  # each can still be lit
+        self.assertEqual([(b.a, b.b, b.count) for b in busy.bands], [("t1", "t2", 64)])
 
 
 class ModelTest(unittest.TestCase):
@@ -175,6 +264,28 @@ class ModelTest(unittest.TestCase):
         wait(300)
         self.assertEqual(shown, [])
 
+    def test_the_point_under_the_mouse(self):
+        self.kg.rebuild()
+        wait(200)
+        title = self.kg.rowAt(10, 10)
+        self.assertEqual((title["type"], title["name"]), ("card", "Untagged"))
+        row = self.kg.rowAt(10, HEADER_H + ROW_H / 2)
+        self.assertEqual((row["type"], row["count"]), ("resource", 1))  # linked ones first
+        self.assertEqual(self.kg.rowAt(-5, 10), {})
+        self.assertEqual([n["name"] for n in self.kg.neighbours(row["id"])], ["Two"])
+
+    def test_folding_survives_other_data(self):
+        self.kg.rebuild()
+        wait(200)
+        self.kg.toggle(UNTAGGED)
+        self.assertEqual(len(self.kg.rows.rows), 0)
+        self.ctl.addResource("https://four.example", "Four", [])
+        self.kg.rebuild()
+        wait(200)
+        self.assertEqual((len(self.kg.rows.rows), self.kg.cards.rows[0].count), (0, 4))
+        self.kg.reveal([self.kg.nodes[0]["id"]])
+        self.assertEqual(len(self.kg.rows.rows), 4)
+
     def test_failures_are_reported_and_retried(self):
         errors = []
         self.kg.error.connect(errors.append)
@@ -196,25 +307,3 @@ class ModelTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class NameLimitTest(unittest.TestCase):
-    def test_names_are_cut_after_eighty_characters(self):
-        from dailytodo.core import node_label
-
-        self.assertEqual(node_label("x" * 80), "x" * 80)
-        self.assertEqual(node_label("x" * 81), "x" * 80 + "…")
-
-    def test_pills_grow_with_the_name_and_the_layout_leaves_room(self):
-        from dailytodo.core.resource_graph import NODE_W, node_width
-
-        self.assertEqual(node_width("short"), NODE_W)
-        self.assertGreater(node_width("y" * 80), 3 * NODE_W)
-        self.assertEqual(node_width("y" * 200), node_width("y" * 81))  # both end in the ellipsis
-        long_name = "z" * 80
-        graph = build_graph([GraphResource(1, long_name, "pdf"), GraphResource(2, "b", "pdf")], [(1, 2)])
-        first, second = graph.nodes
-        self.assertEqual((first.label, first.width), (long_name, node_width(long_name)))
-        gap = abs(first.x - second.x) - (first.width + second.width) / 2
-        near_vertical = abs(first.y - second.y) >= 30
-        self.assertTrue(gap >= 0 or near_vertical, "pills overlap")

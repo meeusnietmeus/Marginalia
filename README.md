@@ -44,8 +44,9 @@ dailytodo/
     todo_controller.py       the object QML talks to (slots, models, notify / undo)
     notes_session.py         the notes and highlights of one open tab
     open_questions.py        state of the "Open questions" page
-    resource_graph.py       state of the "Resource graph" page (layout on a worker thread: every
-                             resource in the region of its tag, sub-tags nested, see core/resource_graph.py)
+    resource_graph.py       state of the "Resource graph" page: what is folded, and where the cards, rows
+                             and links go (the data is prepared on a worker thread, see
+                             core/resource_graph.py)
 qml/
   Main.qml                   window shell: fixed pages, resource tabs, toasts
   DailyTodo/Style/           Theme singleton + icons/
@@ -176,6 +177,16 @@ brings the running window to the front instead of opening a second one.
   half-filled amber checkbox), both switched from its right-click menu
   (`Controls/AppMenuToggle.qml`). Done and in progress rule each other out (the repository sees
   to it); a done todo keeps its priority.
+- **Resource graph:** a board with a card per top tag. A card is an outline of its sub-tags (they
+  fold) and resources, and the links run between the cards. A link ends at the row that is shown for
+  its resource, so a folded tag stands for everything in it; with many links only one band per pair
+  of cards is drawn, and hovering a row lights up its own lines. A click on a resource's link count
+  pins them and unfolds what they lead to. Long cards go on in more columns and long lists end in
+  "12 more", so a card is never a long strip. The layout is `core/resource_graph.py`; the page is
+  `ResourceGraphPage` with `GraphCard`, `GraphRow`, `GraphTagPanel` (the tag tree and the progress
+  filter) and `GraphDock` (the toolbar). To keep it quick: moving around only moves and scales one
+  item (nothing on the board may depend on the pan or the zoom), hover is worked out in one place,
+  and rows are filled in when they come near the view.
 - **Clicks and hover:** anything clicked uses `Controls/ClickHandler.qml` (not a plain
   `TapHandler`, which lets the click through to whatever is underneath, even through a popup), and
   anything that floats over the page as a plain item puts `Controls/InputBlocker.qml` at its back

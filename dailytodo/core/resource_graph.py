@@ -1,36 +1,48 @@
-"""The resource graph of a workspace: every resource, the links between them, and where to draw
-each one. No Qt and no storage in here, so it is plain unit-testable logic.
+"""The resource graph of a workspace: every resource, the tags it belongs to, and the links between
+resources, laid out as a board. No Qt and no storage in here, so it is plain unit-testable logic.
 
-* Every resource is drawn, linked or not, in the region of its tag: the most specific one it has
-  (a sub-tag before the tag above it; between equals, the first by name). A sub-tag's region sits
-  inside its tag's region, so the picture follows the tag tree. Resources without a tag share an
-  "Untagged" region.
-* Inside a region, resources that link to each other are laid out together (a force-directed
-  layout, so strongly linked resources end up close); the ones without a link in the region sit in
-  a tidy grid. Links between regions are drawn as well, they just aren't used for placing.
-* A tag family shares a colour: a top tag has the one it was given (or one by position), a sub-tag
-  has its top tag's.
-* Finding linked groups walks the links once: every link is looked at a single time and every
-  resource is queued a single time, however many cycles there are.
+* Every top tag is a card. A card is an outline: its sub-tags, each with its own sub-tags and
+  resources indented under it, then the resources with just that tag. A card that gets longer than
+  about FLOW rows continues in another column beside the first, like a newspaper, so no card is ever
+  a long thin strip; the new column starts with the path of the tag it continues.
+  Resources without a tag share an "Untagged" card.
+* A resource is listed once, under the most specific tag it has (a sub-tag before the tag above it;
+  between equals, the first by name).
+* Tags fold. A folded tag stands for everything in it, links included: a link ends at the row that is
+  shown for its resource, and links between the same two rows become one, with a count. So the
+  picture stays calm however much is in it, and unfolding a tag shows which resources they are.
+* With more than BUSY such lines, the board only draws one band per pair of cards until something is
+  pointed at; its own lines are always there to be lit.
+* A long list of resources is cut after LIST_CAP rows ("12 more"), so a card never gets endless. The
+  resources with the most links come first.
+* Cards stand in columns with room between them, where the links run. Cards that link to each other
+  a lot are put next to each other. Folding moves what is below it in its own column, and what is on
+  its right when the card gets another column; never what comes before it.
+
+Two steps: ``build_graph`` collects what there is (once per change of the data), ``lay_out`` places
+what is shown (at every fold; it takes a few milliseconds).
 """
 from __future__ import annotations
 
-import math
-from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from itertools import permutations
 from typing import Iterable, Mapping, Sequence
 
-NODE_W = 185.0  # the narrowest a resource is drawn, in layout units: names grow it, up to MAX_NAME_CHARS
-MAX_NAME_CHARS = 80  # a longer name is cut here and ends in an ellipsis
-CHAR_W = 7.4  # about how wide a character of a name is drawn
-NODE_PAD = 46.0  # what a resource's pill needs besides its name: the kind's tile and the margins
-NODE_H = 30.0
-LINK_LENGTH = 140.0  # the layout's preferred distance between two linked resources
-GROUP_GAP = 36.0  # between the blocks inside a region
-REGION_GAP = 90.0  # between the regions at the top
-REGION_HEADER = 40.0  # room at the top of a region for its name
-REGION_PADDING = 26.0
-UNTAGGED = -1  # the region of the resources without a tag
+PATH_SEP = " › "  # "Maths › Linear algebra"
+UNTAGGED = -1  # the "tag" of the resources without one
+
+CARD_W = 320.0
+GUTTER = 130.0  # between two columns: the links run here
+INNER_GAP = 34.0  # between the columns inside a long card
+CARD_GAP = 34.0  # between two cards in a column
+HEADER_H = 48.0  # a card's title
+ROW_H = 32.0  # a sub-tag or a resource
+CARD_FOOT = 10.0  # room under the last row
+FLOW = 22  # rows in a column of a card, more or less
+LIST_CAP = 8  # resources listed directly under one tag before "... more"
+OPEN_ALL_MAX = 40  # with at most this many resources, every tag starts unfolded
+BUSY = 36  # more lines than this between rows: draw them per pair of cards
+ASPECT = 1.6  # the board is made about this much wider than high
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +61,7 @@ class GraphResource:
     name: str
     kind: str
     missing: bool = False
-    tags: tuple[str, ...] = ()  # tag names, with the ones above them (for the legend's filter)
+    tags: tuple[str, ...] = ()  # tag names, with the ones above them (for the tag filter)
     own: tuple[int, ...] = ()  # the ids of the tags it was given itself
     status: str = "unopened"  # how far along it is (see resources.STATUSES)
 
@@ -61,14 +73,12 @@ class GraphNode:
     kind: str
     missing: bool
     tags: tuple[str, ...]
-    region: int  # the tag whose region it is in (UNTAGGED: none)
+    home: int  # the tag it is listed under (UNTAGGED: none)
+    path: str  # ... with the ones above it: "Maths › Linear algebra"
     color: int  # its tag family's colour (index), -1 for none
-    degree: int
-    x: float  # centre, in layout units
-    y: float
-    label: str = ""  # the name as drawn: at most MAX_NAME_CHARS characters
+    degree: int  # how many resources it is linked with
     status: str = "unopened"
-    width: float = NODE_W  # how wide its pill is
+    others: tuple[int, ...] = ()  # the colours of the other tag families it is in
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,21 +90,8 @@ class GraphEdge:
 
 
 @dataclass(frozen=True, slots=True)
-class Region:
-    tag: int  # UNTAGGED for the resources without a tag
-    name: str
-    depth: int  # 0 for a top tag
-    color: int
-    size: int  # resources in it, its sub-regions included
-    x: float  # top-left corner
-    y: float
-    width: float
-    height: float
-
-
-@dataclass(frozen=True, slots=True)
 class Area:
-    """A tag, for the legend (every tag, in tree order: a tag, then its sub-tags)."""
+    """A tag, for the tag list (every tag, in tree order: a tag, then its sub-tags)."""
 
     tag: int
     name: str
@@ -102,29 +99,26 @@ class Area:
     depth: int
     color: int
     count: int  # resources with this tag or one below it
+    parent: int  # the tag above it; UNTAGGED for a top tag
+    has_children: bool
 
 
 @dataclass(frozen=True, slots=True)
 class ResourceGraph:
-    nodes: tuple[GraphNode, ...]
-    edges: tuple[GraphEdge, ...]
-    regions: tuple[Region, ...]  # outer ones before the ones inside them
-    areas: tuple[Area, ...]
-    width: float
-    height: float
+    nodes: tuple[GraphNode, ...] = ()
+    edges: tuple[GraphEdge, ...] = ()
+    areas: tuple[Area, ...] = ()
+    tops: tuple[int, ...] = ()  # the tags that get a card (they hold something), UNTAGGED last
+    children: Mapping[int, tuple[int, ...]] = field(default_factory=dict)  # sub-tags that hold something
+    members: Mapping[int, tuple[int, ...]] = field(default_factory=dict)  # resources listed under a tag
+    held: Mapping[int, int] = field(default_factory=dict)  # resources listed in a tag or below it
+    statuses: Mapping[int, Mapping[str, int]] = field(default_factory=dict)  # ... per status
 
 
-# ------------------------------------------------------------------ clusters
-def find_clusters(
-    ids: Iterable[int], links: Iterable[tuple[int, int]]
-) -> tuple[list[list[int]], dict[tuple[int, int], GraphEdge]]:
-    """Group resources into clusters and merge the links into edges.
-
-    ``links`` are (source, target) pairs; a pair and its reverse become one edge. Links to
-    something that is not in ``ids`` (another workspace) are dropped. Returns the clusters (each
-    a list of ids, the biggest first, loose resources as clusters of one) and the edges by
-    (smaller id, bigger id).
-    """
+# ------------------------------------------------------------------ building
+def merge_links(ids: Iterable[int], links: Iterable[tuple[int, int]]) -> tuple[GraphEdge, ...]:
+    """The links as edges. ``links`` are (source, target) pairs; a pair and its reverse become one
+    edge. Links to something that is not in ``ids`` (another workspace) are dropped."""
     known = set(ids)
     merged: dict[tuple[int, int], list[bool]] = {}
     for source, target in links:
@@ -133,229 +127,43 @@ def find_clusters(
         key = (source, target) if source < target else (target, source)
         directions = merged.setdefault(key, [False, False])
         directions[0 if source < target else 1] = True
-    edges = {key: GraphEdge(key[0], key[1], d[0], d[1]) for key, d in merged.items()}
-
-    incident: dict[int, list[tuple[int, int]]] = {i: [] for i in known}
-    for key in edges:
-        incident[key[0]].append(key)
-        incident[key[1]].append(key)
-
-    visited: set[int] = set()  # resources already queued
-    walked: set[tuple[int, int]] = set()  # links already looked at
-    clusters: list[list[int]] = []
-    for start in sorted(known):
-        if start in visited:
-            continue
-        visited.add(start)
-        queue = deque([start])
-        members: list[int] = []
-        while queue:
-            current = queue.popleft()
-            members.append(current)
-            for key in incident[current]:
-                if key in walked:
-                    continue  # reached from its other end already
-                walked.add(key)
-                other = key[1] if key[0] == current else key[0]
-                if other not in visited:
-                    visited.add(other)
-                    queue.append(other)
-        clusters.append(members)
-    clusters.sort(key=lambda c: (-len(c), min(c)))
-    return clusters, edges
+    return tuple(GraphEdge(a, b, *merged[a, b]) for a, b in sorted(merged))
 
 
-def node_label(name: str) -> str:
-    """A resource's name as the graph draws it: up to MAX_NAME_CHARS characters, then an ellipsis."""
-    return name if len(name) <= MAX_NAME_CHARS else name[:MAX_NAME_CHARS].rstrip() + "…"
-
-
-def node_width(name: str) -> float:
-    """How wide a resource's pill is, in layout units: room for its label, never below NODE_W."""
-    return max(NODE_W, NODE_PAD + CHAR_W * len(node_label(name)))
-
-
-# -------------------------------------------------------------------- layout
-def _iterations(n: int) -> int:
-    return 150 if n <= 40 else 90 if n <= 120 else 40 if n <= 300 else 15
-
-
-def layout_cluster(
-    members: Sequence[int], edges: Iterable[tuple[int, int]], widths: Mapping[int, float] | None = None
-) -> dict[int, tuple[float, float]]:
-    """Positions for one linked group (top-left at 0, 0): linked resources attract, all repel
-    (Fruchterman-Reingold). Deterministic: the same group always looks the same. ``widths`` says
-    how wide each resource is (NODE_W when it isn't there)."""
-    widths = widths or {}
-    n = len(members)
-    if n == 1:
-        return {members[0]: (widths.get(members[0], NODE_W) / 2, NODE_H / 2)}
-    side = max(260.0, LINK_LENGTH * 1.15 * math.sqrt(n))
-    order = sorted(members)
-    index = {m: i for i, m in enumerate(order)}
-    px = [side / 2 + side / 3 * math.cos(2 * math.pi * i / n) for i in range(n)]
-    py = [side / 2 + side / 3 * math.sin(2 * math.pi * i / n) for i in range(n)]
-    pairs = [(index[a], index[b]) for a, b in edges]
-    k = LINK_LENGTH
-    steps = _iterations(n)
-    heat = side / 6
-    cooling = heat / (steps + 1)
-    for _ in range(steps):
-        dx = [0.0] * n
-        dy = [0.0] * n
-        for i in range(n):
-            for j in range(i + 1, n):
-                ddx, ddy = px[i] - px[j], py[i] - py[j]
-                dist2 = ddx * ddx + ddy * ddy or 0.01
-                force = k * k / dist2  # repulsion k^2/d, as a factor of the vector
-                dx[i] += ddx * force
-                dy[i] += ddy * force
-                dx[j] -= ddx * force
-                dy[j] -= ddy * force
-        for i, j in pairs:
-            ddx, ddy = px[i] - px[j], py[i] - py[j]
-            dist = math.sqrt(ddx * ddx + ddy * ddy) or 0.1
-            force = dist / k  # attraction d^2/k, as a factor of the vector
-            dx[i] -= ddx * force
-            dy[i] -= ddy * force
-            dx[j] += ddx * force
-            dy[j] += ddy * force
-        for i in range(n):  # a weak pull to the middle keeps the group together
-            dx[i] -= (px[i] - side / 2) * 0.06
-            dy[i] -= (py[i] - side / 2) * 0.06
-            length = math.sqrt(dx[i] * dx[i] + dy[i] * dy[i]) or 0.01
-            step = min(length, heat)
-            px[i] += dx[i] / length * step
-            py[i] += dy[i] / length * step
-        heat -= cooling
-    wide = [widths.get(m, NODE_W) for m in order]
-    _settle(px, py, wide)
-    left, top = min(px[i] - wide[i] / 2 for i in range(n)), min(py)
-    return {m: (px[index[m]] - left, py[index[m]] - top + NODE_H / 2) for m in order}
-
-
-GAP_X = 22.0  # the least room between two resources side by side
-GAP_Y = 16.0  # ... and one above the other
-
-
-def _settle(px: list[float], py: list[float], wide: list[float]) -> None:
-    """The force layout spaces resources as if they were round, but they are wide, low pills:
-    squash it vertically, then push apart whatever overlaps (along the axis that needs the least
-    moving), so a group stays compact and readable."""
-    n = len(px)
-    for i in range(n):
-        py[i] *= 0.5
-    for _ in range(60):
-        moved = False
-        for i in range(n):
-            for j in range(i + 1, n):
-                dx, dy = px[j] - px[i], py[j] - py[i]
-                over_x = (wide[i] + wide[j]) / 2 + GAP_X - abs(dx)
-                over_y = NODE_H + GAP_Y - abs(dy)
-                if over_x <= 0 or over_y <= 0:
-                    continue
-                moved = True
-                if over_y <= over_x:  # cheaper to move apart vertically
-                    push = over_y / 2 * (1 if dy > 0 or (dy == 0 and j > i) else -1)
-                    py[i] -= push
-                    py[j] += push
-                else:
-                    push = over_x / 2 * (1 if dx > 0 or (dx == 0 and j > i) else -1)
-                    px[i] -= push
-                    px[j] += push
-        if not moved:
-            break
-
-
-def _grid(members: Sequence[int], widths: Mapping[int, float] | None = None) -> dict[int, tuple[float, float]]:
-    widths = widths or {}
-    columns = max(1, math.ceil(math.sqrt(len(members) * 1.2)))
-    cell_w = max(widths.get(m, NODE_W) for m in members) + 16  # every cell as wide as the widest name
-    cell_h = NODE_H + 14
-    return {
-        m: ((cell_w - 16) / 2 + (i % columns) * cell_w, NODE_H / 2 + (i // columns) * cell_h)
-        for i, m in enumerate(members)
-    }
-
-
-def _extent(
-    positions: Mapping[int, tuple[float, float]], widths: Mapping[int, float] | None = None
-) -> tuple[float, float]:
-    widths = widths or {}
-    return (
-        max(x + widths.get(m, NODE_W) / 2 for m, (x, _) in positions.items()),
-        max(y for _, y in positions.values()) + NODE_H / 2,
-    )
-
-
-def _shelve(boxes: Sequence[tuple[float, float]], gap: float) -> tuple[list[tuple[float, float]], float, float]:
-    """Put boxes (width, height) in rows, left to right, a new row when one gets too wide: their
-    top-left corners and the size of the whole."""
-    if not boxes:
-        return [], 0.0, 0.0
-    area = sum(w * h for w, h in boxes)
-    limit = max(max(w for w, _ in boxes), math.sqrt(area) * 1.5)
-    spots: list[tuple[float, float]] = []
-    x = y = row = width = 0.0
-    for w, h in boxes:
-        if x > 0 and x + w > limit:
-            x, y, row = 0.0, y + row + gap, 0.0
-        spots.append((x, y))
-        x += w + gap
-        row = max(row, h)
-        width = max(width, x - gap)
-    return spots, width, y + row
-
-
-# ---------------------------------------------------------------------- tags
-def _tag_tree(tags: Sequence[GraphTag]) -> tuple[list[GraphTag], dict[int, list[GraphTag]], dict[int, int]]:
-    """The tags as a tree: every tag in tree order (a tag, then its sub-tags, by name), the
-    children of each, and each one's depth. A tag whose parent is unknown is a top tag; a loop in
-    damaged data is cut where it closes."""
+def _tag_tree(tags: Sequence[GraphTag]) -> tuple[list[GraphTag], dict[int, int], dict[int, int]]:
+    """The tags as a tree: every tag in tree order (a tag, then its sub-tags, by name), each one's
+    depth, and the tag above each (UNTAGGED for a top tag). A tag whose parent is unknown is a top
+    tag; a loop in damaged data is cut where it closes."""
     by_id = {t.id: t for t in tags}
     children: dict[int, list[GraphTag]] = {}
     roots: list[GraphTag] = []
-    for t in tags:
-        if t.parent is None or t.parent not in by_id or t.parent == t.id:
-            roots.append(t)
-        else:
-            children.setdefault(t.parent, []).append(t)
 
     def key(t: GraphTag) -> tuple[str, int]:
         return (t.name.casefold(), t.id)
 
-    roots.sort(key=key)
-    for kids in children.values():
-        kids.sort(key=key)
+    for t in sorted(tags, key=key):
+        if t.parent is None or t.parent not in by_id or t.parent == t.id:
+            roots.append(t)
+        else:
+            children.setdefault(t.parent, []).append(t)
     depth: dict[int, int] = {}
+    above: dict[int, int] = {}
     order: list[GraphTag] = []
 
-    def walk(t: GraphTag, d: int) -> None:
+    def walk(t: GraphTag, d: int, parent: int) -> None:
         if t.id in depth:
             return
         depth[t.id] = d
+        above[t.id] = parent
         order.append(t)
         for child in children.get(t.id, []):
-            walk(child, d + 1)
+            walk(child, d + 1, t.id)
 
     for root in roots:
-        walk(root, 0)
+        walk(root, 0, UNTAGGED)
     for t in sorted(tags, key=key):  # only in a loop: never reached from a top tag
-        if t.id not in depth:
-            walk(t, 0)
-    return order, children, depth
-
-
-# --------------------------------------------------------------------- build
-@dataclass
-class _Block:
-    """A laid-out region before it has its place: its size, and where everything in it goes,
-    relative to its own top-left corner."""
-
-    width: float
-    height: float
-    nodes: dict[int, tuple[float, float]]
-    regions: list[tuple[int, float, float, float, float]]  # (tag, x, y, w, h); itself first
+        walk(t, 0, UNTAGGED)
+    return order, depth, above
 
 
 def build_graph(
@@ -363,132 +171,384 @@ def build_graph(
     links: Iterable[tuple[int, int]],
     tags: Sequence[GraphTag] = (),
 ) -> ResourceGraph:
-    """The whole picture: every resource in the region of its tag, regions nested like the tags."""
+    """Everything there is to show: who is listed under which tag, and what links to what."""
     by_id = {r.id: r for r in resources}
-    widths = {r.id: node_width(r.name) for r in resources}
-    _, edges = find_clusters(by_id, links)
-    degree: dict[int, int] = {}
-    for edge in edges.values():
-        degree[edge.a] = degree.get(edge.a, 0) + 1
-        degree[edge.b] = degree.get(edge.b, 0) + 1
+    edges = merge_links(by_id, links)
+    degree = dict.fromkeys(by_id, 0)
+    for edge in edges:
+        degree[edge.a] += 1
+        degree[edge.b] += 1
 
-    order, children, depth = _tag_tree(tags)
+    order, depth, above = _tag_tree(tags)
     tag_by_id = {t.id: t for t in order}
     top_of: dict[int, int] = {}
+    path: dict[int, str] = {}
     for t in order:  # tree order: a parent is always seen before its children
-        top_of[t.id] = top_of[t.parent] if depth[t.id] > 0 and t.parent in top_of else t.id
-    tops = [t.id for t in order if depth[t.id] == 0]
-    color_of = {  # a family shares its top tag's colour: the one it was given, else its position
-        tag_id: (tag_by_id[top_of[tag_id]].color if tag_by_id[top_of[tag_id]].color is not None
-                 else tops.index(top_of[tag_id]))
-        for tag_id in tag_by_id
+        parent = above[t.id]
+        top_of[t.id] = t.id if parent == UNTAGGED else top_of[parent]
+        path[t.id] = t.name if parent == UNTAGGED else path[parent] + PATH_SEP + t.name
+    top_tags = [t.id for t in order if depth[t.id] == 0]
+    own_color = {  # a family shares its top tag's colour: the one it was given, else its position
+        t: i if tag_by_id[t].color is None else tag_by_id[t].color for i, t in enumerate(top_tags)
     }
+    color_of = {t.id: own_color[top_of[t.id]] for t in order}
 
-    # every resource's region: its most specific own tag (the first by name between equals)
-    home: dict[int, int] = {}
-    for r in resources:
-        mine = [t for t in r.own if t in tag_by_id]
-        home[r.id] = (min(mine, key=lambda t: (-depth[t], tag_by_id[t].name.casefold(), t))
-                      if mine else UNTAGGED)
-    direct: dict[int, list[int]] = {}
-    for r in sorted(resources, key=lambda r: (r.name.casefold(), r.id)):
-        direct.setdefault(home[r.id], []).append(r.id)
-
-    # how many resources each region holds, its sub-regions included
-    size: dict[int, int] = {}
-    for t in reversed(order):
-        size[t.id] = len(direct.get(t.id, [])) + sum(size.get(c.id, 0) for c in children.get(t.id, []))
-
-    def own_blocks(members: list[int]) -> list[tuple[float, float, dict[int, tuple[float, float]]]]:
-        """The resources of one region itself: a block per linked group, and one grid of the rest."""
-        inside = set(members)
-        own_links = [(e.a, e.b) for e in edges.values() if e.a in inside and e.b in inside]
-        groups, _ = find_clusters(members, own_links)
-        blocks = []
-        for group in groups:
-            if len(group) > 1:
-                group_set = set(group)
-                positions = layout_cluster(group, [k for k in own_links if k[0] in group_set], widths)
-                blocks.append((*_extent(positions, widths), positions))
-        loose = sorted((g[0] for g in groups if len(g) == 1), key=lambda i: (by_id[i].name.casefold(), i))
-        if loose:
-            positions = _grid(loose, widths)
-            blocks.append((*_extent(positions, widths), positions))
-        return blocks
-
-    def block_of(tag: int) -> _Block:
-        parts: list[tuple[float, float, object]] = list(own_blocks(direct.get(tag, [])))
-        kids = [c for c in children.get(tag, []) if size.get(c.id, 0) > 0]
-        for child in sorted(kids, key=lambda c: (-size[c.id], c.name.casefold())):
-            inner = block_of(child.id)
-            parts.append((inner.width, inner.height, inner))
-        spots, w, h = _shelve([(pw, ph) for pw, ph, _ in parts], GROUP_GAP)
-        ox, oy = REGION_PADDING, REGION_PADDING + REGION_HEADER
-        width, height = w + 2 * REGION_PADDING, h + 2 * REGION_PADDING + REGION_HEADER
-        block = _Block(width, height, {}, [(tag, 0.0, 0.0, width, height)])
-        for (px, py), (_, _, part) in zip(spots, parts):
-            if isinstance(part, _Block):
-                for node, (nx, ny) in part.nodes.items():
-                    block.nodes[node] = (ox + px + nx, oy + py + ny)
-                for t, rx, ry, rw, rh in part.regions:
-                    block.regions.append((t, ox + px + rx, oy + py + ry, rw, rh))
-            else:
-                for node, (nx, ny) in part.items():  # type: ignore[union-attr]
-                    block.nodes[node] = (ox + px + nx, oy + py + ny)
-        return block
-
-    top_blocks = [block_of(t) for t in sorted(tops, key=lambda t: (-size[t], tag_by_id[t].name.casefold()))
-                  if size[t] > 0]
-    if direct.get(UNTAGGED):
-        top_blocks.append(block_of(UNTAGGED))
-    spots, width, height = _shelve([(b.width, b.height) for b in top_blocks], REGION_GAP)
+    def lineage(tag: int) -> list[int]:
+        out = []
+        while tag != UNTAGGED:
+            out.append(tag)
+            tag = above[tag]
+        return out
 
     nodes: list[GraphNode] = []
-    regions: list[Region] = []
-    for (bx, by), block in zip(spots, top_blocks):
-        for t, rx, ry, rw, rh in block.regions:
-            if t == UNTAGGED:
-                regions.append(Region(UNTAGGED, "Untagged", 0, -1, len(direct[UNTAGGED]),
-                                      bx + rx, by + ry, rw, rh))
-            else:
-                regions.append(Region(t, tag_by_id[t].name, depth[t], color_of[t], size[t],
-                                      bx + rx, by + ry, rw, rh))
-        for node, (nx, ny) in block.nodes.items():
-            r = by_id[node]
-            nodes.append(GraphNode(
-                node, r.name, r.kind, r.missing, tuple(sorted(r.tags, key=str.casefold)), home[node],
-                color_of.get(home[node], -1), degree.get(node, 0), bx + nx, by + ny,
-                node_label(r.name), r.status, widths[node],
-            ))
-
-    # the legend counts every resource that has a tag (or one below it), wherever it is drawn
+    listed: dict[int, list[GraphNode]] = {}
     tagged: dict[int, int] = {}
-    for r in resources:
-        reached: set[int] = set()
-        for t in r.own:
-            while t in tag_by_id and t not in reached:
-                reached.add(t)
-                if depth[t] == 0:
-                    break
-                t = tag_by_id[t].parent  # type: ignore[assignment]
-        for t in reached:
+    held: dict[int, int] = {}
+    statuses: dict[int, dict[str, int]] = {}
+    for r in sorted(resources, key=lambda r: r.id):
+        mine = [t for t in r.own if t in tag_by_id]
+        home = min(mine, key=lambda t: (-depth[t], tag_by_id[t].name.casefold(), t)) if mine else UNTAGGED
+        families = sorted({top_of[t] for t in mine} - {top_of.get(home, UNTAGGED)}, key=top_tags.index)
+        node = GraphNode(
+            r.id, r.name, r.kind, r.missing, tuple(sorted(r.tags, key=str.casefold)), home,
+            path.get(home, "Untagged"), color_of.get(home, -1), degree[r.id], r.status,
+            tuple(own_color[t] for t in families),
+        )
+        nodes.append(node)
+        listed.setdefault(home, []).append(node)
+        # the tag list counts every resource that has a tag (or one below it), wherever it is listed
+        for t in {t for own in mine for t in lineage(own)}:
             tagged[t] = tagged.get(t, 0) + 1
+        for t in lineage(home) or [UNTAGGED]:
+            held[t] = held.get(t, 0) + 1
+            per = statuses.setdefault(t, {})
+            per[r.status] = per.get(r.status, 0) + 1
 
-    def path(t: GraphTag) -> str:
-        names = [t.name]
-        seen = {t.id}
-        while depth[t.id] > 0 and t.parent in tag_by_id and t.parent not in seen:
-            t = tag_by_id[t.parent]
-            seen.add(t.id)
-            names.append(t.name)
-        return " › ".join(reversed(names))
-
-    areas = tuple(Area(t.id, t.name, path(t), depth[t.id], color_of[t.id], tagged.get(t.id, 0)) for t in order)
+    children: dict[int, list[int]] = {}
+    parents = set()
+    for t in order:
+        if above[t.id] != UNTAGGED:
+            parents.add(above[t.id])
+            if t.id in held:
+                children.setdefault(above[t.id], []).append(t.id)
+    tops = [t for t in top_tags if t in held] + ([UNTAGGED] if UNTAGGED in held else [])
     return ResourceGraph(
-        tuple(sorted(nodes, key=lambda n: n.id)),
-        tuple(edges[k] for k in sorted(edges)),
-        tuple(regions),
-        areas,
-        width,
-        height,
+        tuple(nodes),
+        edges,
+        tuple(Area(t.id, t.name, path[t.id], depth[t.id], color_of[t.id], tagged.get(t.id, 0),
+                   above[t.id], t.id in parents) for t in order),
+        tuple(tops),
+        {t: tuple(kids) for t, kids in children.items()},
+        {t: tuple(n.id for n in sorted(ns, key=lambda n: (-n.degree, n.name.casefold(), n.id)))
+         for t, ns in listed.items()},
+        held,
+        statuses,
     )
+
+
+# ------------------------------------------------------------- what is shown
+@dataclass
+class Folding:
+    """What the user folded and unfolded. Whatever they didn't touch follows from the size of the
+    workspace: a small one is open, in a bigger one just the cards are."""
+
+    touched: dict[int, bool] = field(default_factory=dict)  # tag -> open
+    full: set[int] = field(default_factory=set)  # tags whose resources are all listed, past the cap
+    extra: set[int] = field(default_factory=set)  # resources listed although they are past the cap
+
+    def is_open(self, graph: ResourceGraph, tag: int) -> bool:
+        if tag in self.touched:
+            return self.touched[tag]
+        return len(graph.nodes) <= OPEN_ALL_MAX or tag in graph.tops
+
+
+@dataclass(frozen=True, slots=True)
+class BoardCard:
+    tag: int
+    key: str  # what a link to its title ends at
+    name: str
+    color: int
+    count: int
+    open: bool
+    by_status: Mapping[str, int]
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+@dataclass(frozen=True, slots=True)
+class BoardRow:
+    key: str  # "t<tag>", "r<resource>", "m<tag>" (the resources past the cap), "p<card>.<column>"
+    type: str  # "tag", "resource", "more" or "path" (the tag a new column of the card goes on with)
+    id: int
+    card: int
+    indent: int
+    x: float
+    y: float  # its top
+    name: str
+    color: int
+    count: int  # a tag: resources in it; a resource: links; "more": how many are left out
+    open: bool = False
+    kind: str = ""
+    missing: bool = False
+    status: str = ""
+    others: tuple[int, ...] = ()
+    tags: tuple[str, ...] = ()
+    by_status: Mapping[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class BoardLink:
+    a: str  # the keys of the two rows (or card titles) it joins
+    b: str
+    count: int  # how many links between resources it stands for
+    line: str  # as SVG paths, in board units
+    heads: str
+
+
+@dataclass(frozen=True, slots=True)
+class Board:
+    cards: tuple[BoardCard, ...] = ()
+    rows: tuple[BoardRow, ...] = ()
+    links: tuple[BoardLink, ...] = ()
+    bands: tuple[BoardLink, ...] = ()  # the links per pair of cards, when there are too many lines
+    ports: str = ""  # a dot where links leave a card (an SVG path)
+    anchor: Mapping[int, str] = field(default_factory=dict)  # resource -> the row that stands for it
+    width: float = 0.0
+    height: float = 0.0
+
+
+def _outline(graph: ResourceGraph, folding: Folding, top: int) -> list[tuple[str, int, int]]:
+    """The rows of a card, as (type, id, indent)."""
+    rows: list[tuple[str, int, int]] = []
+
+    def walk(tag: int, indent: int) -> None:
+        for child in graph.children.get(tag, ()):
+            rows.append(("tag", child, indent))
+            if folding.is_open(graph, child):
+                walk(child, indent + 1)
+        members = graph.members.get(tag, ())
+        shown = members
+        if tag not in folding.full and len(members) > LIST_CAP + 1:  # never "1 more"
+            shown = [m for i, m in enumerate(members) if i < LIST_CAP or m in folding.extra]
+        rows.extend(("resource", m, indent) for m in shown)
+        if len(members) > LIST_CAP + 1 and (len(shown) < len(members) or tag in folding.full):
+            rows.append(("more", tag, indent))
+
+    if folding.is_open(graph, top):
+        walk(top, 0)
+    return rows
+
+
+def _flow(outline: list[tuple[str, int, int]]) -> list[list[tuple[str, int, int]]]:
+    """The rows of a card in columns of about FLOW. A column preferably ends where a tag does, the
+    higher up the better. It only depends on the rows before it (and just after), so folding
+    something never moves what is above it."""
+    columns = []
+    start = 0
+    above: list[int] = []  # the tags the row at `start` is in
+    while len(outline) - start > FLOW + 4:
+        cuts = range(start + FLOW - 6, start + FLOW + 1)
+        cut = min(cuts, key=lambda i: (("tag", "resource", "more").index(outline[i][0]),
+                                       outline[i][2] if outline[i][0] == "tag" else 0, -i))
+        columns.append((above, outline[start:cut]))
+        above = list(above)
+        for kind, id_, indent in outline[start:cut]:
+            del above[indent:]
+            if kind == "tag":
+                above.append(id_)
+        above = above[: outline[cut][2]]
+        start = cut
+    columns.append((above, outline[start:]))
+    return [([("path", tags[-1], len(tags) - 1)] if tags else []) + rows for tags, rows in columns]
+
+
+def _card_size(columns: list[list[tuple[str, int, int]]]) -> tuple[float, float]:
+    rows = max(map(len, columns))
+    return (len(columns) * (CARD_W + INNER_GAP) - INNER_GAP,
+            HEADER_H + (rows * ROW_H + CARD_FOOT if rows else 0.0))
+
+
+def arrange(graph: ResourceGraph, folding: Folding) -> list[list[int]]:
+    """Which card goes in which column, top to bottom. Cards that link a lot follow each other, the
+    number of columns makes the board fill a wide window best, and columns that link a lot are
+    neighbours."""
+    if not graph.tops:
+        return []
+    top_of: dict[int, int] = {}
+    for top in graph.tops:
+        stack = [top]
+        while stack:
+            tag = stack.pop()
+            stack.extend(graph.children.get(tag, ()))
+            for member in graph.members.get(tag, ()):
+                top_of[member] = top
+    between: dict[tuple[int, int], int] = {}
+    for e in graph.edges:
+        a, b = top_of[e.a], top_of[e.b]
+        if a != b:
+            between[a, b] = between[b, a] = between.get((a, b), 0) + 1
+
+    size_of = {t: _card_size(_flow(_outline(graph, folding, t))) for t in graph.tops}
+    left = sorted((t for t in graph.tops if t != UNTAGGED), key=lambda t: (-graph.held[t], graph.tops.index(t)))
+    order: list[int] = []
+    pull = dict.fromkeys(left, 0)
+    while left:
+        best = max(left, key=lambda t: (pull[t], -left.index(t)))
+        left.remove(best)
+        order.append(best)
+        for t in left:
+            pull[t] += between.get((best, t), 0)
+    if UNTAGGED in graph.tops:
+        order.append(UNTAGGED)
+
+    def fill(count: int) -> tuple[list[list[int]], float]:
+        columns: list[list[int]] = [[] for _ in range(count)]
+        depth = [0.0] * count
+        for t in order:
+            i = min(range(count), key=lambda c: (depth[c], c))
+            columns[i].append(t)
+            depth[i] += size_of[t][1] + CARD_GAP
+        return columns, max(depth) - CARD_GAP
+
+    def size(count: int) -> float:
+        columns, high = fill(count)
+        wide = sum(max(size_of[t][0] for t in column) + GUTTER for column in columns if column) - GUTTER
+        return max(wide / ASPECT, high)
+
+    columns = fill(min(range(min(2, len(order)), len(order) + 1), key=lambda c: (size(c), c)))[0]
+    columns = [column for column in columns if column]
+
+    def pulls(a: list[int], b: list[int]) -> int:
+        return sum(between.get((s, t), 0) for s in a for t in b)
+
+    if 2 < len(columns) <= 6:  # (more: 7! orders and up, and the order they were filled in is fine)
+        n = len(columns)
+        tie = [[pulls(a, b) for b in columns] for a in columns]
+        best_order = min(
+            permutations(range(n)),
+            key=lambda p: sum(tie[p[i]][p[j]] * (j - i) for i in range(n) for j in range(i + 1, n)),
+        )
+        columns = [columns[i] for i in best_order]
+    return columns
+
+
+def _head(x: float, y: float, way: int) -> str:
+    """An arrow head with its tip at (x, y), pointing right (way 1) or left (-1)."""
+    back = x - way * 9
+    return f"M{x:.1f} {y:.1f}L{back:.1f} {y - 4.5:.1f}L{back:.1f} {y + 4.5:.1f}Z"
+
+
+Spot = tuple[float, float, float]  # what a line ends at: its left and right side, and its middle (y)
+End = tuple[float, float, int]  # an end of a line, and which way an arrow head points there
+
+
+def _curve(a: Spot, b: Spot) -> tuple[str, End, End]:
+    """The line between two rows: the path and its ends. Side to side when one is beside the other;
+    when one is above the other, a bow around their right side."""
+    (left_a, right_a, ya), (left_b, right_b, yb) = a, b
+    if left_a < right_b and left_b < right_a:
+        bow = max(right_a, right_b) + min(GUTTER * 0.95, 26 + abs(yb - ya) * 0.22)
+        return (f"M{right_a:.1f} {ya:.1f}C{bow:.1f} {ya:.1f} {bow:.1f} {yb:.1f} {right_b:.1f} {yb:.1f}",
+                (right_a, ya, -1), (right_b, yb, -1))
+    way = 1 if left_a < left_b else -1
+    xa, xb = (right_a, left_b) if way > 0 else (left_a, right_b)
+    reach = way * max(min(GUTTER * 0.55, abs(xb - xa)), abs(xb - xa) * 0.42)
+    return (f"M{xa:.1f} {ya:.1f}C{xa + reach:.1f} {ya:.1f} {xb - reach:.1f} {yb:.1f} {xb:.1f} {yb:.1f}",
+            (xa, ya, -way), (xb, yb, way))
+
+
+def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[int]]) -> Board:
+    """Place everything that is shown: the cards in their columns, their rows, and the links."""
+    node_of = {n.id: n for n in graph.nodes}
+    area_of = {a.tag: a for a in graph.areas}
+    cards: list[BoardCard] = []
+    rows: list[BoardRow] = []
+    spot: dict[str, Spot] = {}
+    anchor: dict[int, str] = {}
+    height = 0.0
+
+    def settle(tag: int, key: str) -> None:
+        """Everything in a tag that isn't shown itself ends its links at this row."""
+        for member in graph.members.get(tag, ()):
+            anchor[member] = key
+        for child in graph.children.get(tag, ()):
+            settle(child, key)
+
+    def make_row(kind: str, id_: int, top: int, indent: int, x: float, y: float) -> BoardRow:
+        if kind == "resource":
+            n = node_of[id_]
+            anchor[id_] = f"r{id_}"
+            return BoardRow(f"r{id_}", kind, id_, top, indent, x, y, n.name, n.color, n.degree, kind=n.kind,
+                            missing=n.missing, status=n.status, others=n.others, tags=n.tags)
+        area = area_of.get(id_)
+        color = area.color if area else -1
+        if kind == "path":  # (the card's own name is above it already)
+            path = area.path.split(PATH_SEP, 1)[1] if area else ""
+            return BoardRow(f"p{top}.{x:.0f}", kind, id_, top, 0, x, y, path, color, 0)
+        if kind == "tag":
+            settle(id_, f"t{id_}")
+            return BoardRow(f"t{id_}", kind, id_, top, indent, x, y, area.name, color, graph.held[id_],
+                            folding.is_open(graph, id_), by_status=graph.statuses[id_])
+        full = id_ in folding.full
+        hidden = [] if full else [m for m in graph.members[id_] if anchor[m] != f"r{m}"]
+        for m in hidden:
+            anchor[m] = f"m{id_}"
+        return BoardRow(f"m{id_}", kind, id_, top, indent, x, y, "Show fewer" if full else f"{len(hidden)} more",
+                        color, len(hidden), full)
+
+    left = 0.0
+    for column in columns:
+        y = widest = 0.0
+        for top in column:
+            area = area_of.get(top)
+            flow = _flow(_outline(graph, folding, top))
+            card_width, card_height = _card_size(flow)
+            key = f"t{top}"
+            cards.append(BoardCard(top, key, area.name if area else "Untagged", area.color if area else -1,
+                                   graph.held[top], folding.is_open(graph, top), graph.statuses[top],
+                                   left, y, card_width, card_height))
+            spot[key] = (left, left + card_width, y + HEADER_H / 2)
+            settle(top, key)
+            for c, part in enumerate(flow):
+                x = left + c * (CARD_W + INNER_GAP)
+                for i, (kind, id_, indent) in enumerate(part):
+                    row = make_row(kind, id_, top, indent, x, y + HEADER_H + i * ROW_H)
+                    rows.append(row)
+                    spot[row.key] = (x, x + CARD_W, row.y + ROW_H / 2)
+            y += card_height + CARD_GAP
+            widest = max(widest, card_width)
+        height = max(height, y - CARD_GAP)
+        left += widest + GUTTER
+
+    merged: dict[tuple[str, str], list[int]] = {}  # rows -> [links, a mentions b, b mentions a]
+    for e in graph.edges:
+        a, b = anchor[e.a], anchor[e.b]
+        if a == b:
+            continue  # inside a folded tag
+        forth, back = e.a_to_b, e.b_to_a
+        if a > b:
+            a, b, forth, back = b, a, back, forth
+        found = merged.setdefault((a, b), [0, 0, 0])
+        found[0] += 1
+        found[1] += forth
+        found[2] += back
+    links = []
+    ports: set[tuple[float, float]] = set()
+    for (a, b), (count, forth, back) in merged.items():
+        line, end_a, end_b = _curve(spot[a], spot[b])
+        links.append(BoardLink(a, b, count, line, (_head(*end_b) if forth else "") + (_head(*end_a) if back else "")))
+        ports.update((end_a[:2], end_b[:2]))
+    bands: dict[tuple[str, str], int] = {}
+    if len(merged) > BUSY:
+        card_of = {row.key: f"t{row.card}" for row in rows}
+        for (a, b), (count, _, _) in merged.items():
+            a, b = sorted((card_of.get(a, a), card_of.get(b, b)))
+            if a != b:
+                bands[a, b] = bands.get((a, b), 0) + count
+    r = 3.0
+    dots = "".join(f"M{x - r:.1f} {y:.1f}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0Z" for x, y in sorted(ports))
+    return Board(tuple(cards), tuple(rows), tuple(links),
+                 tuple(BoardLink(a, b, n, _curve(spot[a], spot[b])[0], "") for (a, b), n in bands.items()),
+                 dots, anchor, max(0.0, left - GUTTER), height)
