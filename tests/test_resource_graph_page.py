@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
@@ -59,6 +59,9 @@ class ResourceGraphPageTest(unittest.TestCase):
         self.page = self.win.property("page")
         QTest.qWaitForWindowExposed(self.win)
         self.until(lambda: self.graph.built and self.page.property("settled"))
+        self.started_with = self.shown()
+        self.graph.toggle(self.maths)            # (the tests look at what is in the cards)
+        self.graph.toggle(self.thesis)
         QTest.qWait(50)
 
     def close(self):
@@ -145,6 +148,10 @@ class ResourceGraphPageTest(unittest.TestCase):
         self.assertAlmostEqual((spot.y() - y) / after, board[1], places=3)
 
     # ---- tags ----
+    def test_the_page_opens_with_just_the_top_tags(self):
+        self.assertEqual(self.started_with, set())
+        self.assertEqual([c.name for c in self.graph.cards.rows if c.count], ["Maths", "Thesis"])
+
     def test_sub_tags_start_folded_and_a_click_unfolds_them(self):
         self.assertIn(f"t{self.algebra}", self.shown())
         self.assertNotIn(f"t{self.linear}", self.shown())
@@ -197,9 +204,31 @@ class ResourceGraphPageTest(unittest.TestCase):
         QTest.mouseMove(self.win, self.at(f"r{self.chapters[2]}"))
         QTest.qWait(30)
         self.assertEqual(self.lit(), set())  # not linked with anything
-        QTest.mouseMove(self.win, self.at(f"t{self.thesis}"))
-        QTest.qWait(30)
-        self.assertEqual(self.lit(), {chapter, f"r{self.chapters[1]}", f"t{self.algebra}"})  # all of the card's
+        for tag in (self.thesis, self.algebra):  # only a resource lights up links, a tag doesn't
+            QTest.mouseMove(self.win, self.at(f"t{tag}"))
+            QTest.qWait(30)
+            self.assertEqual((self.page.property("hoverKey"), self.lit()), (f"t{tag}", set()))
+
+    def test_the_tooltip_is_beside_the_resource_and_leaves_its_links_to_the_lines(self):
+        tip = self.page.findChild(QObject, "graphTip")
+        chapter = self.row(f"r{self.chapters[0]}")
+        for pan, side in ((500.0, "left"), (20.0, "right")):  # no room on the left: on the right
+            self.page.setProperty("panX", pan - chapter.x)
+            QTest.mouseMove(self.win, self.at(chapter.key, dx=200))
+            self.until(lambda: tip.property("opened"))
+            text = tip.property("text")
+            self.assertIn("Chapter 0", text)
+            self.assertNotIn("Doc 00", text)
+            if side == "left":
+                self.assertLess(tip.property("x") + tip.property("width"), pan)
+            else:
+                self.assertGreater(tip.property("x"), pan + self.graph.rowWidth)
+            QTest.mouseMove(self.win, QPoint(3, 500))
+            self.until(lambda: not tip.property("visible"))
+
+    def test_the_toolbar_is_in_the_middle_of_the_page(self):
+        dock = self.page.findChild(QQuickItem, "graphDock")
+        self.assertAlmostEqual(dock.x() + dock.width() / 2, self.page.width() / 2, delta=1)
 
     def test_a_click_on_the_link_count_pins_the_links_and_unfolds_their_ends(self):
         chapter = f"r{self.chapters[0]}"

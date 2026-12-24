@@ -4,8 +4,7 @@ import DailyTodo.Style
 
 // One line of a card on the resource graph: a sub-tag (it folds), a resource, or "12 more"; or, on top of a
 // further column of a long card, the path of the tag that goes on there. Lines on the left show which
-// tag a row is under. A resource shows its kind, whether it isn't opened yet, in
-// progress or finished (just "opened" says nothing), a dot for every other tag family it is in, and
+// tag a row is under. A resource shows its kind, how far along it is, a dot for every other tag family it is in, and
 // how many resources it is linked with. Clicks and hover are the page's (ResourceGraphPage).
 //
 // What is in a row is made when it comes near the visible part, a few at a time, so opening the page
@@ -149,7 +148,7 @@ Item {
                     }
                 }
                 StatusDot {
-                    visible: row.type === "resource" && row.status !== "opened"
+                    visible: row.type === "resource"
                     anchors.verticalCenter: parent.verticalCenter
                     status: row.type === "resource" ? row.status : "unopened"
                     size: 12

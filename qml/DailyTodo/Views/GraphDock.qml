@@ -154,7 +154,7 @@ Item {
         Tool {
             enabled: dock.page.graph.canFold
             iconSource: dock.page.graph.allOpen ? Theme.iconShrink : Theme.iconListTree
-            tip: dock.page.graph.allOpen ? "Fold all sub-tags" : "Unfold all sub-tags"
+            tip: dock.page.graph.allOpen ? "Fold everything" : "Unfold everything"
             onClicked: dock.page.foldAll(dock.page.graph.allOpen)
         }
         Divider {}
@@ -211,7 +211,7 @@ Item {
                                 "Right-click a resource", "edit, progress, delete",
                                 "Click its link count", "show just its links, unfolded",
                                 "Click a tag", "fold or unfold it",
-                                "Hover anything", "light up its links",
+                                "Hover a resource", "light up its links",
                                 "Drag (any mouse button)  ·  scroll", "move around  ·  zoom",
                                 "Esc, or click beside the cards", "show everything again"]
                         Text {

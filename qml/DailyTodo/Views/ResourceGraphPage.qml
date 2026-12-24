@@ -13,8 +13,9 @@ import DailyTodo.Controls
 //   GraphDock       the toolbar at the bottom: find, links, folding, zoom, help
 //
 // Drag with any mouse button to move around, scroll to zoom. Click a tag to fold it, a resource to
-// open it, right-click it for its menu. Hovering lights up the links of what is under the pointer; a
-// click on a resource's link count pins them, and unfolds whatever they lead to.
+// open it, right-click it for its menu. Everything starts folded: just the titles of the cards.
+// Hovering a resource lights up its links; a click on its link count pins them, and unfolds whatever
+// they lead to.
 //
 // The board is one item in board units that is moved and scaled as a whole, and nothing on it depends
 // on where it is, so moving around costs next to nothing. What is under the pointer is worked out
@@ -33,9 +34,9 @@ Item {
     property bool moved: false                   // the user picked what to look at: leave it there
     readonly property real minZoom: 0.12
     readonly property real maxZoom: 2
-    // the free part of the page: left of the tags, below the title, above the toolbar
+    // the free part of the page: left of the tags, above the toolbar (and below what is pinned)
     readonly property real viewWidth: Math.max(200, width - (tagPanel.folded ? 0 : tagPanel.width + 16))
-    readonly property real viewTop: 84
+    readonly property real viewTop: pinnedId >= 0 ? 72 : 28
     readonly property real viewHeight: Math.max(120, height - viewTop - 78)
     readonly property point viewCentre: Qt.point(viewWidth / 2, viewTop + viewHeight / 2)
 
@@ -67,8 +68,9 @@ Item {
     function readBoard() {
         links = graph.links
         const rest = ["", "", ""]                // one link, a few, many
-        const bands = graph.bands, few = bands.length > 0 ? 3 : 1
-        for (const l of bands.length > 0 ? bands : links)
+        const bands = graph.bands, drawn = bands.length > 0 ? bands : links
+        const few = Math.max(1, drawn.reduce((most, l) => Math.max(most, l.count), 0) / 8)
+        for (const l of drawn)
             rest[l.count > 4 * few ? 2 : l.count > few ? 1 : 0] += l.line
         restLines = rest
         hoverKey = ""
@@ -127,7 +129,7 @@ Item {
         goTo(graph.boxOfTag(tag))
     }
 
-    // ---- links: the ones of the row under the pointer, or of the pinned resource, light up ----
+    // ---- links: the ones of the resource under the pointer, or of the pinned one, light up ----
     property bool allLinks: true                 // false: links only show on hover
     property string hoverKey: ""                 // the row (or card title) under the pointer
     property bool hoverChip: false               // ... on its link count
@@ -143,14 +145,13 @@ Item {
     onHoverKeyChanged: light()
     onPinnedIdChanged: light()
     function light() {
-        const key = pinnedId >= 0 ? "r" + pinnedId : hoverKey
+        const key = pinnedId >= 0 ? "r" + pinnedId
+                  : hoverRow && hoverRow.type === "resource" ? hoverKey : ""
         const rows = {}
         let lines = "", heads = ""
         if (key !== "") {
-            const from = {}                      // (an unfolded tag: everything in it)
-            for (const k of pinnedId >= 0 ? [key] : graph.keysUnder(key)) from[k] = true
             for (const l of links) {
-                if (!from[l.a] && !from[l.b]) continue
+                if (l.a !== key && l.b !== key) continue
                 rows[l.a] = rows[l.b] = true
                 lines += l.line
                 heads += l.heads
@@ -270,6 +271,7 @@ Item {
     function refresh() { if (visible) graph.rebuild() }
     onVisibleChanged: refresh()
     Component.onCompleted: {
+        graph.setAllOpen(false)                  // (what was unfolded on an earlier visit)
         if (graph.built) { readData(); readBoard() }
         graph.rebuild()
         Qt.callLater(shown)
@@ -286,6 +288,7 @@ Item {
             view.clearPicks()
             view.settled = false
             view.moved = false
+            view.graph.setAllOpen(false)
             view.graph.rebuild()
         }
         function onResourceStatusChanged() { view.refresh() }
@@ -367,7 +370,7 @@ Item {
                 component Rest: ShapePath {
                     property int bucket
                     strokeColor: Qt.tint(Theme.window, Qt.alpha(Theme.text, [0.26, 0.32, 0.38][bucket]))
-                    strokeWidth: [1.3, 2.2, 3.6][bucket] * view.lineScale
+                    strokeWidth: [1.3, 2, 3][bucket] * view.lineScale
                     fillColor: "transparent"
                     capStyle: ShapePath.FlatCap
                     PathSvg { path: view.restLines[bucket] }
@@ -411,51 +414,21 @@ Item {
             }
         }
 
-        // one tooltip for whichever resource is under the pointer: all of its name, and its links
+        // one tooltip for whichever resource is under the pointer, with all of its name: to the left
+        // of it, so it hides neither the resource nor the ones below; on the right if there is no room
         AppToolTip {
+            objectName: "graphTip"
             readonly property var row: view.hoverRow && view.hoverRow.type === "resource" ? view.hoverRow : null
             readonly property var node: row ? view.nodeById[row.id] : null
             parent: viewport
-            x: row ? Math.max(8, Math.min(viewport.width - width - 8,
-                                          (row.x + view.graph.rowWidth / 2) * view.zoom + view.panX - width / 2)) : 0
-            y: row ? (row.y + row.height) * view.zoom + view.panY + 6 : 0
-            text: {
-                if (!node) return ""
-                let out = node.name + "\n" + (node.tags.length > 0 ? node.tags.join(", ") : "Untagged")
+            readonly property real leftEdge: row ? row.x * view.zoom + view.panX : 0
+            x: leftEdge - width - 12 >= 8 ? leftEdge - width - 12
+               : Math.min(viewport.width - width - 8, leftEdge + view.graph.rowWidth * view.zoom + 12)
+            y: row ? Math.max(8, Math.min(viewport.height - height - 8,
+                                          (row.y + row.height / 2) * view.zoom + view.panY - height / 2)) : 0
+            text: !node ? "" : node.name + "\n" + (node.tags.length > 0 ? node.tags.join(", ") : "Untagged")
                           + "  ·  " + view.statusLabel(node.status)
-                const others = node.degree > 0 ? view.graph.neighbours(node.id) : []
-                if (others.length > 0) {
-                    out += "\n\nLinked with"
-                    for (const o of others.slice(0, 6)) out += "\n–  " + o.name
-                    if (others.length > 6) out += "\n    and " + (others.length - 6) + " more"
-                }
-                return out
-            }
             shown: !!node && !panning.active
-        }
-    }
-
-    // ------------------------------------------------------------------ top left: the title
-    // A soft fade behind it, so what moves underneath never makes it hard to read.
-    Rectangle {
-        width: view.width
-        height: 96
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.alpha(Theme.window, 0.95) }
-            GradientStop { position: 0.6; color: Qt.alpha(Theme.window, 0.75) }
-            GradientStop { position: 1; color: Qt.alpha(Theme.window, 0) }
-        }
-    }
-    Column {
-        x: 22
-        y: 14
-        spacing: 2
-        SectionTitle { text: "Resource graph" }
-        CapsLabel {
-            text: view.nodes.length + (view.nodes.length === 1 ? " resource" : " resources")
-                  + "  ·  " + view.graph.edges.length + (view.graph.edges.length === 1 ? " link" : " links")
-                  + "  ·  " + view.areas.length + (view.areas.length === 1 ? " tag" : " tags")
-            color: Theme.textFaint
         }
     }
 
@@ -463,7 +436,7 @@ Item {
     Item {
         readonly property var node: view.pinnedId >= 0 ? view.nodeById[view.pinnedId] : null
         visible: !!node
-        x: view.viewCentre.x - width / 2
+        x: (view.width - width) / 2
         y: 18
         width: pinRow.implicitWidth + 24
         height: 38
@@ -537,8 +510,9 @@ Item {
         onFoldedChanged: Qt.callLater(view.refit)
     }
     GraphDock {
+        objectName: "graphDock"
         page: view
-        x: Math.max(12, view.viewCentre.x - width / 2)
+        anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 18
     }

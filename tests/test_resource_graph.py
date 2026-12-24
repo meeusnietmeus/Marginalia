@@ -6,7 +6,7 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QGuiApplication
 
 from dailytodo.core import UNTAGGED, Folding, GraphResource, GraphTag, arrange, build_graph, lay_out, merge_links
-from dailytodo.core.resource_graph import BUSY, CARD_W, FLOW, HEADER_H, LIST_CAP, OPEN_ALL_MAX, ROW_H
+from dailytodo.core.resource_graph import BUSY, CARD_W, FLOW, HEADER_H, LIST_CAP, ROW_H
 from dailytodo.storage import SqliteTodoRepository
 from dailytodo.ui import TodoController
 
@@ -17,8 +17,13 @@ def wait(ms):
     loop.exec()
 
 
+def opened(graph, *folded, **more):
+    """Everything unfolded, but for these tags."""
+    return Folding({t: t not in folded for t in graph.held}, **more)
+
+
 def board_of(graph, folding=None):
-    folding = folding or Folding()
+    folding = folding or opened(graph)
     return lay_out(graph, folding, arrange(graph, folding))
 
 
@@ -109,23 +114,28 @@ class LayoutTest(unittest.TestCase):
                 resources += many(10, i, len(resources))
         return build_graph(resources, links, tags)
 
-    def everything(self, graph):
-        return Folding({t: True for t in graph.held})
+    def test_everything_starts_folded(self):
+        for graph in (self.big(), build_graph(many(3), [], [GraphTag(1, "A")])):
+            board = board_of(graph, Folding())
+            self.assertEqual((len(board.cards), board.rows), (len(graph.tops), ()))
+            self.assertEqual({c.height for c in board.cards}, {HEADER_H})
 
-    def test_a_big_workspace_starts_with_its_sub_tags_folded(self):
-        self.assertFalse([r for r in board_of(self.big()).rows if r.indent > 0])
-        small = build_graph(many(OPEN_ALL_MAX, 2), [], [GraphTag(1, "A"), GraphTag(2, "B", 1)])
-        self.assertTrue([r for r in board_of(small).rows if r.type == "resource"])
+    def test_unfolding_a_card_shows_its_sub_tags_folded(self):
+        graph = self.big()
+        rows = board_of(graph, Folding({1: True})).rows
+        self.assertEqual({r.card for r in rows}, {1})
+        self.assertEqual([r.id for r in rows if r.type == "tag"], [2, 3])
+        self.assertFalse([r for r in rows if r.indent > 0])
 
     def test_a_folded_tag_takes_over_the_links_of_what_is_in_it(self):
         tags = [GraphTag(1, "A"), GraphTag(2, "Sub", 1), GraphTag(3, "B")]
         graph = build_graph(many(3, 2) + many(1, 3, 10), [(0, 10), (10, 1), (0, 1)], tags)
-        opened = {(k.a, k.b, k.count) for k in board_of(graph).links}
-        self.assertEqual(opened, {("r0", "r10", 1), ("r1", "r10", 1), ("r0", "r1", 1)})
-        (folded,) = board_of(graph, Folding({2: False})).links  # (and the one inside it is gone)
+        lines = {(k.a, k.b, k.count) for k in board_of(graph).links}
+        self.assertEqual(lines, {("r0", "r10", 1), ("r1", "r10", 1), ("r0", "r1", 1)})
+        (folded,) = board_of(graph, opened(graph, 2)).links  # (and the one inside it is gone)
         self.assertEqual(({folded.a, folded.b}, folded.count), ({"t2", "r10"}, 2))
         self.assertEqual(folded.heads.count("Z"), 2)  # one goes there, the other comes from there
-        (card,) = board_of(graph, Folding({1: False})).links
+        (card,) = board_of(graph, opened(graph, 1)).links
         self.assertEqual({card.a, card.b}, {"t1", "r10"})
 
     def test_a_long_list_is_cut_and_the_rest_can_be_shown(self):
@@ -133,9 +143,9 @@ class LayoutTest(unittest.TestCase):
         rows = board_of(graph).rows
         self.assertEqual([r.id for r in rows[:2]], [28, 29])  # linked ones come first
         self.assertEqual((len(rows), rows[-1].type, rows[-1].name), (LIST_CAP + 1, "more", f"{30 - LIST_CAP} more"))
-        found = board_of(graph, Folding(extra={20})).rows
+        found = board_of(graph, opened(graph, extra={20})).rows
         self.assertIn(20, [r.id for r in found if r.type == "resource"])
-        full = board_of(graph, Folding(full={1})).rows
+        full = board_of(graph, opened(graph, full={1})).rows
         self.assertEqual(sum(r.type == "resource" for r in full), 30)
         self.assertEqual(full[-1].name, "Show fewer")
         nine = build_graph(many(LIST_CAP + 1), [], [GraphTag(1, "A")])
@@ -145,21 +155,22 @@ class LayoutTest(unittest.TestCase):
         graph = self.big()
         tag = GraphTag(1, "A")
         loaded = build_graph(many(300), [], [tag])
-        for board in (board_of(graph, self.everything(graph)), board_of(loaded, Folding(full={1}))):
+        for board in (board_of(graph), board_of(loaded, opened(loaded, full={1}))):
             for card in board.cards:
                 self.assertLessEqual(card.height, HEADER_H + (FLOW + 6) * ROW_H, card.name)
                 self.assertLess(card.height / card.width, 2.8, card.name)
 
     def test_a_further_column_says_which_tag_goes_on_there(self):
         tags = [GraphTag(1, "A"), GraphTag(2, "B", 1), GraphTag(3, "C", 2)]
-        rows = board_of(build_graph(many(40, 3), [], tags), Folding(full={3})).rows
+        graph = build_graph(many(40, 3), [], tags)
+        rows = board_of(graph, opened(graph, full={3})).rows
         path = [r for r in rows if r.type == "path"]
         self.assertEqual([p.name for p in path], ["B › C"])
         self.assertEqual(path[0].y, HEADER_H)
 
     def test_nothing_overlaps(self):
         graph = self.big()
-        for folding in (Folding(), self.everything(graph)):
+        for folding in (Folding(), Folding(dict.fromkeys(graph.tops, True)), opened(graph)):
             board = board_of(graph, folding)
             boxes = [(c.x, c.y, c.width, c.height) for c in board.cards]
             rows = [(r.x, r.y, CARD_W, ROW_H) for r in board.rows]
@@ -177,10 +188,11 @@ class LayoutTest(unittest.TestCase):
 
     def test_folding_leaves_what_comes_before_it_in_place(self):
         graph = self.big()
+        cards = dict.fromkeys(graph.tops, True)
         columns = arrange(graph, Folding())
-        before = lay_out(graph, Folding(), columns)
+        before = lay_out(graph, Folding(cards), columns)
         tag = next(r for r in before.rows if r.type == "tag")
-        after = lay_out(graph, Folding({tag.id: True}), columns)
+        after = lay_out(graph, Folding({**cards, tag.id: True}), columns)
         spot = {r.key: (r.x, r.y) for r in after.rows}
         for row in before.rows[: before.rows.index(tag) + 1]:
             self.assertEqual(spot[row.key], (row.x, row.y))
@@ -269,6 +281,8 @@ class ModelTest(unittest.TestCase):
         wait(200)
         title = self.kg.rowAt(10, 10)
         self.assertEqual((title["type"], title["name"]), ("card", "Untagged"))
+        self.assertEqual(self.kg.rowAt(10, HEADER_H + ROW_H / 2), {})  # folded
+        self.kg.toggle(UNTAGGED)
         row = self.kg.rowAt(10, HEADER_H + ROW_H / 2)
         self.assertEqual((row["type"], row["count"]), ("resource", 1))  # linked ones first
         self.assertEqual(self.kg.rowAt(-5, 10), {})
@@ -277,12 +291,15 @@ class ModelTest(unittest.TestCase):
     def test_folding_survives_other_data(self):
         self.kg.rebuild()
         wait(200)
-        self.kg.toggle(UNTAGGED)
         self.assertEqual(len(self.kg.rows.rows), 0)
+        self.kg.toggle(UNTAGGED)
+        self.assertEqual(len(self.kg.rows.rows), 3)
         self.ctl.addResource("https://four.example", "Four", [])
         self.kg.rebuild()
         wait(200)
-        self.assertEqual((len(self.kg.rows.rows), self.kg.cards.rows[0].count), (0, 4))
+        self.assertEqual((len(self.kg.rows.rows), self.kg.cards.rows[0].count), (4, 4))
+        self.kg.setAllOpen(False)
+        self.assertEqual(len(self.kg.rows.rows), 0)
         self.kg.reveal([self.kg.nodes[0]["id"]])
         self.assertEqual(len(self.kg.rows.rows), 4)
 
