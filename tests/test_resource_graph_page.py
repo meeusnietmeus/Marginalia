@@ -237,13 +237,11 @@ class ResourceGraphPageTest(unittest.TestCase):
         margin = 40 + 26 + 12
         spot = self.at(card.key, dx=card.width - margin)
         tip = self.page.findChild(QObject, "sortTip")
-        self.click(spot)
-        self.assertEqual(order(), [a, b, c])
-        self.until(lambda: tip.property("opened"))
-        self.assertIn("A to Z", tip.property("text"))
-        self.click(spot)
-        self.assertEqual(order(), [c, b, a])
-        self.assertIn("newest first", tip.property("text"))
+        for expected, says in (([a, b, c], "oldest first"), ([a, b, c], "A to Z"), ([c, b, a], "newest first")):
+            self.click(spot)
+            self.assertEqual(order(), expected)
+            self.until(lambda: tip.property("opened"))
+            self.assertIn(says, tip.property("text").split("\n")[0])
         self.graph.cycleSort(self.thesis)
         self.graph.setAllOpen(False)
         self.graph.toggle(self.thesis)               # it is remembered while it is folded
@@ -265,6 +263,7 @@ class ResourceGraphPageTest(unittest.TestCase):
         self.until(lambda: self.lit() == {f"r{far}", f"r{paper}"})
         tip = self.page.findChild(QObject, "graphTip")
         self.assertIn("Flowchart of Paper", tip.property("text"))
+        self.assertNotIn("Finished", tip.property("text"))   # a flowchart has no status
         self.ctl.setAttachment(far, -1)
         self.ctl.setAttachment(near, -1)
         self.until(lambda: not self.graph.belongs and not self.row(f"r{near}").nested)

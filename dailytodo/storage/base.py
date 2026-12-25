@@ -94,7 +94,7 @@ class TodoRepository(ABC):
 
     @abstractmethod
     def set_resource_status(self, resource_id: ResourceId, status: str) -> None:
-        """Set how far along a resource is (one of ``core.STATUSES``)."""
+        """Set how far along a resource is (one of ``core.STATUSES``). A flowchart always stays "finished"."""
 
     @abstractmethod
     def list_tags(self, workspace_id: WorkspaceId) -> list[Tag]:

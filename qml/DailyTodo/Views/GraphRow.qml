@@ -197,8 +197,8 @@ Item {
                         }
                     }
                 }
-                StatusDot {
-                    visible: row.type === "resource"
+                StatusDot {                      // (a flowchart has no status)
+                    visible: row.type === "resource" && row.kind !== "flowchart"
                     anchors.verticalCenter: parent.verticalCenter
                     status: row.type === "resource" ? row.status : "unopened"
                     size: 12

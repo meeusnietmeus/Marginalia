@@ -465,7 +465,7 @@ Item {
             y: row ? Math.max(8, Math.min(viewport.height - height - 8,
                                           (row.y + row.height / 2) * view.zoom + view.panY - height / 2)) : 0
             text: !node ? "" : node.name + "\n" + (node.tags.length > 0 ? node.tags.join(", ") : "Untagged")
-                          + "  ·  " + view.statusLabel(node.status)
+                          + (node.kind === "flowchart" ? "" : "  ·  " + view.statusLabel(node.status))
                           + (owner ? "\nFlowchart of " + owner.name : "")
             shown: !!node && !panning.active
         }
@@ -476,8 +476,9 @@ Item {
             x: row ? Math.max(8, Math.min(viewport.width - width - 8,
                          (row.x + row.width - view.sortMargin(row.type) - 12) * view.zoom + view.panX - width / 2)) : 0
             y: row ? Math.max(8, row.y * view.zoom + view.panY - height - 4) : 0
-            text: !row ? "" : row.order === "name" ? "Sorted A to Z\nClick for date added"
-                                                   : "Sorted by date added, newest first\nClick for A to Z"
+            text: !row ? "" : row.order === "name" ? "Sorted A to Z\nClick for newest first"
+                  : row.order === "oldest" ? "Sorted by date added, oldest first\nClick for A to Z"
+                                                   : "Sorted by date added, newest first\nClick for oldest first"
             shown: !!row && !panning.active
         }
     }

@@ -6,9 +6,10 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QGuiApplication
 
 from dailytodo.core import UNTAGGED, Folding, GraphResource, GraphTag, arrange, build_graph, lay_out, merge_links
-from dailytodo.core.resource_graph import BUSY, CARD_W, FLOW, HEADER_H, LIST_CAP, ROW_H
+from dailytodo.core.resource_graph import BUSY, CARD_W, FLOW, HEADER_H, LIST_CAP, ORDERS, ROW_H
 from dailytodo.storage import ClientState, SqliteTodoRepository
 from dailytodo.ui import TodoController
+from dailytodo.ui.resource_graph import _read_sorts, _write_sorts
 
 
 def wait(ms):
@@ -230,12 +231,13 @@ class SortTest(unittest.TestCase):
     def test_the_newest_come_first_and_each_tag_has_its_own_order(self):
         graph = self.graph()
         self.assertEqual(self.names(graph), ["b", "a", "C", "y", "z"])
-        self.assertEqual(self.names(graph, by_name={2}), ["a", "b", "C", "y", "z"])
-        self.assertEqual(self.names(graph, by_name={1}), ["b", "a", "C", "y", "z"])
+        self.assertEqual(self.names(graph, orders={2: "name"}), ["a", "b", "C", "y", "z"])
+        self.assertEqual(self.names(graph, orders={2: "oldest"}), ["C", "a", "b", "y", "z"])
+        self.assertEqual(self.names(graph, orders={1: "oldest"}), ["b", "a", "C", "z", "y"])
 
     def test_only_an_unfolded_tag_with_something_to_sort_has_a_button(self):
         graph = self.graph()
-        board = board_of(graph, opened(graph, by_name={2}))
+        board = board_of(graph, opened(graph, orders={2: "name"}))
         self.assertEqual((board.cards[0].order, board.rows[0].order), ("added", "name"))
         folded = board_of(graph, opened(graph, 2))
         self.assertEqual((folded.cards[0].order, folded.rows[0].order), ("added", ""))
@@ -245,7 +247,7 @@ class SortTest(unittest.TestCase):
     def test_the_order_decides_what_a_long_list_shows(self):
         graph = build_graph(many(20), [], [GraphTag(1, "A")])
         self.assertEqual(self.names(graph)[0], "Doc 019")
-        self.assertEqual(self.names(graph, by_name={1}), [f"Doc {i:03}" for i in range(LIST_CAP)])
+        self.assertEqual(self.names(graph, orders={1: "name"}), [f"Doc {i:03}" for i in range(LIST_CAP)])
 
 
 class FlowchartTest(unittest.TestCase):
@@ -259,8 +261,8 @@ class FlowchartTest(unittest.TestCase):
 
     def test_it_is_listed_under_its_document_whatever_the_order(self):
         graph = self.graph(1)
-        for by_name in (set(), {1}):
-            board = board_of(graph, opened(graph, by_name=by_name))
+        for order in ORDERS:
+            board = board_of(graph, opened(graph, orders={1: order}))
             rows = [r for r in board.rows if r.type == "resource"]
             at = [r.id for r in rows].index(90)
             self.assertEqual((rows[at - 1].id, rows[at].nested, rows[at].last, rows[at].indent), (0, True, True, 1))
@@ -335,18 +337,26 @@ class ModelTest(unittest.TestCase):
         first.resourceGraph.rebuild()
         wait(200)
         first.resourceGraph.cycleSort(UNTAGGED)
+        self.assertEqual(client.workspace_setting(home, "graph_sorted_by_name"), "-1:oldest")
 
         again = TodoController(self.repo, client_state=client)  # the app is opened again
         graph = again.resourceGraph
-        for workspace, order in ((home, "name"), (other, None), (home, "name")):
+        for workspace, order in ((home, "oldest"), (other, None), (home, "oldest")):
             again.setWorkspace(workspace)
             graph.rebuild()
             wait(200)
             graph.setAllOpen(True)
             self.assertEqual([c.order for c in graph.cards.rows], [order] if order else [])
-        graph.cycleSort(UNTAGGED)
-        self.assertEqual(graph.cards.rows[0].order, "added")
+        for order in ("name", "added"):
+            graph.cycleSort(UNTAGGED)
+            self.assertEqual(graph.cards.rows[0].order, order)
         self.assertIsNone(client.workspace_setting(home, "graph_sorted_by_name"))
+
+    def test_orders_saved_before_there_were_three_still_count(self):
+        self.assertEqual(_read_sorts("3,-1"), {3: "name", -1: "name"})
+        orders = {-1: "oldest", 3: "name", 8: "oldest"}
+        self.assertEqual(_read_sorts(_write_sorts(orders)), orders)
+        self.assertEqual(_read_sorts("x,4:sideways,,"), {})
 
     def test_loading_shows_only_when_it_takes_long(self):
         real = self.kg._compute
@@ -379,6 +389,7 @@ class ModelTest(unittest.TestCase):
         self.assertEqual((title["type"], title["name"]), ("card", "Untagged"))
         self.assertEqual(self.kg.rowAt(10, HEADER_H + ROW_H / 2), {})  # folded
         self.kg.toggle(UNTAGGED)
+        self.kg.cycleSort(UNTAGGED)
         self.kg.cycleSort(UNTAGGED)  # by name
         row = self.kg.rowAt(10, HEADER_H + ROW_H / 2)
         self.assertEqual((row["type"], row["name"], row["count"]), ("resource", "One", 1))

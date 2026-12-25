@@ -9,7 +9,7 @@ from typing import Callable, Iterator, Sequence
 
 from ..core.notes import with_question_mark
 from ..core.references import referenced_resource_ids
-from ..core.resources import STATUSES, suggest_name
+from ..core.resources import STATUSES, is_flowchart, suggest_name
 from ..core.search_index import SearchRows
 from ..core.models import (
     DEFAULT_HIGHLIGHT_COLOR,
@@ -346,6 +346,14 @@ class SqliteTodoRepository(TodoRepository):
                 "ALTER TABLE resources ADD COLUMN attached_to INTEGER"
                 " REFERENCES resources(id) ON DELETE SET NULL"
             )
+        self._finish_flowcharts()
+
+    def _finish_flowcharts(self) -> None:
+        """Flowcharts are always "finished" (within the caller's transaction)."""
+        rows = self._conn.execute(
+            "SELECT id, uri FROM resources WHERE status <> 'finished' AND uri LIKE '%.canvas'").fetchall()
+        self._conn.executemany("UPDATE resources SET status = 'finished' WHERE id = ?",
+                               [(r["id"],) for r in rows if is_flowchart(r["uri"])])
 
     # ------------------------------------------------------------- reads
     def list_workspaces(self) -> list[Workspace]:
@@ -421,8 +429,9 @@ class SqliteTodoRepository(TodoRepository):
                 (name, uri, now, now, workspace_id),
             )
             self._set_resource_tags(cur.lastrowid, tag_ids)
+            self._finish_flowcharts()
             stamp = datetime.fromisoformat(now)
-            return Resource(cur.lastrowid, name, uri, stamp, stamp)
+            return Resource(cur.lastrowid, name, uri, stamp, stamp, "finished" if is_flowchart(uri) else STATUSES[0])
 
     def update_resource(
         self, resource_id: ResourceId, uri: str, name: str, tag_ids: Sequence[TagId] = ()
@@ -433,11 +442,13 @@ class SqliteTodoRepository(TodoRepository):
                 "UPDATE resources SET uri = ?, name = ? WHERE id = ?", (uri, name, resource_id)
             )
             self._set_resource_tags(resource_id, tag_ids)
+            self._finish_flowcharts()
 
     def retarget_resources(self, links: dict[ResourceId, str]) -> None:
         with _translate_errors(), self._conn:  # one transaction: all or none
             for resource_id, uri in links.items():
                 self._conn.execute("UPDATE resources SET uri = ? WHERE id = ?", (uri, resource_id))
+            self._finish_flowcharts()
 
     def touch_resource(self, resource_id: ResourceId) -> None:
         with _translate_errors(), self._conn:
@@ -467,6 +478,7 @@ class SqliteTodoRepository(TodoRepository):
             raise RepositoryError(f"Unknown status: {status}")
         with _translate_errors(), self._conn:
             self._conn.execute("UPDATE resources SET status = ? WHERE id = ?", (status, resource_id))
+            self._finish_flowcharts()
 
     def search_source(self, workspace_id: WorkspaceId) -> Callable[[], SearchRows]:
         if self._path is None:  # in memory: nobody else can read it, so read it now

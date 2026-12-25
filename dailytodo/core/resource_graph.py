@@ -13,8 +13,8 @@ resources, laid out as a board. No Qt and no storage in here, so it is plain uni
   picture stays calm however much is in it, and unfolding a tag shows which resources they are.
 * With more than BUSY such lines, the board only draws one band per pair of cards until something is
   pointed at; its own lines are always there to be lit.
-* The resources of a tag are sorted by when they were added, the newest first, or by name: a choice per
-  tag (``Folding.by_name``). A long list is cut after LIST_CAP rows ("12 more"), so a card never gets
+* The resources of a tag are sorted by when they were added, the newest or the oldest first, or by name:
+  a choice per tag (``Folding.orders``). A long list is cut after LIST_CAP rows ("12 more"), so a card never gets
   endless.
 * A flowchart that belongs to a document is listed right under it when they have the same home, and
   stays with it whatever the order. When they don't, a line of another kind (``Board.belongs``) joins
@@ -45,6 +45,7 @@ CARD_FOOT = 10.0  # room under the last row
 FLOW = 22  # rows in a column of a card, more or less
 LIST_CAP = 8  # resources listed directly under one tag before "... more"
 BUSY = 36  # more lines than this between rows: draw them per pair of cards
+ORDERS = ("added", "oldest", "name")  # newest first, oldest first, A to Z: how a tag can be sorted
 ASPECT = 1.6  # the board is made about this much wider than high
 
 
@@ -270,10 +271,19 @@ class Folding:
     touched: dict[int, bool] = field(default_factory=dict)  # tag -> open
     full: set[int] = field(default_factory=set)  # tags whose resources are all listed, past the cap
     extra: set[int] = field(default_factory=set)  # resources listed although they are past the cap
-    by_name: set[int] = field(default_factory=set)  # tags sorted by name instead of by date added
+    orders: dict[int, str] = field(default_factory=dict)  # tag -> one of ORDERS, when not the first
 
     def is_open(self, tag: int) -> bool:
         return self.touched.get(tag, False)
+
+    def order_of(self, tag: int) -> str:
+        return self.orders.get(tag, ORDERS[0])
+
+    def next_order(self, tag: int) -> None:
+        order = ORDERS[(ORDERS.index(self.order_of(tag)) + 1) % len(ORDERS)]
+        self.orders.pop(tag, None)
+        if order != ORDERS[0]:
+            self.orders[tag] = order
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,7 +299,7 @@ class BoardCard:
     y: float
     width: float
     height: float
-    order: str = ""  # how its own resources are sorted: "added" or "name" ("": nothing to sort)
+    order: str = ""  # how its own resources are sorted: one of ORDERS ("": nothing to sort)
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,7 +359,9 @@ def _outline(graph: ResourceGraph, folding: Folding, top: int) -> list[tuple[str
             if folding.is_open(child):
                 walk(child, indent + 1)
         members, charts = [], {}
-        for m in (graph.named if tag in folding.by_name else graph.members).get(tag, ()):
+        order = folding.order_of(tag)
+        everything = (graph.named if order == "name" else graph.members).get(tag, ())
+        for m in reversed(everything) if order == "oldest" else everything:
             if m in graph.nested:
                 charts.setdefault(graph.nested[m], []).append(m)
             else:
@@ -507,7 +519,7 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
     def order(tag: int) -> str:
         if not folding.is_open(tag) or sum(m not in graph.nested for m in graph.members.get(tag, ())) < 2:
             return ""
-        return "name" if tag in folding.by_name else "added"
+        return folding.order_of(tag)
 
     def make_row(kind: str, id_: int, top: int, indent: int, x: float, y: float, last: bool) -> BoardRow:
         if kind in ("resource", "chart"):

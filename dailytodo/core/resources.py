@@ -19,6 +19,7 @@ ResourceKind = Literal["pdf", "word", "excel", "powerpoint", "flowchart", "file"
 
 # How far along a resource is. Set by hand (the resource's menu, or the button at the end of a
 # document); the first is the start, and opening an unopened resource makes it "opened" by itself.
+# A flowchart is always "finished": you don't read it, so its status isn't shown and can't be changed.
 STATUSES = ("unopened", "opened", "in_progress", "finished")
 STATUS_LABELS = {
     "unopened": "Not opened",
@@ -78,6 +79,10 @@ def file_kind(path: str) -> ResourceKind:
     filename = _last_segment(path)
     dot = filename.rfind(".")
     return _FILE_KINDS.get(filename[dot:].lower(), "file") if dot > 0 else "file"
+
+
+def is_flowchart(uri: str) -> bool:
+    return is_local_path(uri) and file_kind(uri) == "flowchart"
 
 
 def is_inside(path: str, folder: str) -> bool:
