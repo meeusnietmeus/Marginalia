@@ -119,6 +119,23 @@ class SearchOverlayTest(unittest.TestCase):
         item.forceActiveFocus(reason)
         self.assertEqual(self.win.activeFocusItem(), item)
 
+    # ---- the navbar ----
+    def test_the_pages_are_in_the_order_of_the_navbar(self):
+        def items(item):
+            for child in item.childItems():
+                yield child
+                yield from items(child)
+        buttons = {b.property("text"): b for b in items(self.win.contentItem())
+                   if b.property("text") in ("Overview", "Resource graph", "Open questions") and b.property("compact")}
+        self.assertEqual(sorted(buttons, key=lambda t: buttons[t].x()), ["Overview", "Resource graph", "Open questions"])
+        for text, view in (("Open questions", "questions"), ("Resource graph", "graph"), ("Overview", "overview")):
+            button = buttons[text]
+            QTest.mouseClick(self.win, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                             button.mapToScene(button.boundingRect().center()).toPoint())
+            pause(200)
+            graph = [i for i in items(self.win.contentItem()) if i.objectName() == "graphBoard" and i.isVisible()]
+            self.assertEqual((self.win.property("currentView"), len(graph)), (view, int(view == "graph")))
+
     # ---- where Space opens it ----
     def test_on_every_page(self):
         for view in ("overview", "questions", "graph"):

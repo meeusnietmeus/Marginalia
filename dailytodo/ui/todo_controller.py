@@ -240,6 +240,8 @@ class TodoController(QObject):
             lambda: self._cards,
             lambda: self._all_tags,
             parent=self,
+            load_sorts=self._graph_sorts,
+            save_sorts=self._save_graph_sorts,
         )
         self._resource_graph.error.connect(self.notify)
         self._text_index = text_index
@@ -1955,6 +1957,25 @@ class TodoController(QObject):
             return
         try:
             self._client.set_app_setting(key, value)
+        except ClientStateError as exc:
+            self.notify.emit(f"Couldn't save the setting: {exc}")
+
+    GRAPH_SORTS_KEY = "graph_sorted_by_name"
+
+    def _graph_sorts(self) -> str:
+        """The tags of this workspace that the Resource graph sorts by name."""
+        if self._client is None:
+            return ""
+        try:
+            return self._client.workspace_setting(self._workspace_id, self.GRAPH_SORTS_KEY) or ""
+        except ClientStateError:
+            return ""
+
+    def _save_graph_sorts(self, sorts: str) -> None:
+        if self._client is None:
+            return
+        try:
+            self._client.set_workspace_setting(self._workspace_id, self.GRAPH_SORTS_KEY, sorts or None)
         except ClientStateError as exc:
             self.notify.emit(f"Couldn't save the setting: {exc}")
 

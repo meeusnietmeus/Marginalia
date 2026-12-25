@@ -214,7 +214,7 @@ brings the running window to the front instead of opening a second one.
   (a resource's global notes and Q&A, on the PDF and video tabs), `ResourceActions` (a
   resource's right-click menu and its edit / delete dialogs: one instance in `Main.qml`, handed
   to the library, "Jump back in" and the resource tabs), `NumberField` and `LazyPage` (a page that
-  unloads itself 5 minutes after it was left: Open questions and Resource graph).
+  unloads itself 5 minutes after it was left: Resource graph and Open questions).
 - **Holiday look:** a seasonal layer over all of this, switched in Global settings > Appearance: its
   colours are in `Style/Holiday.qml` (`Theme` takes them while it is on), its lights, trees and snow
   in `Views/HolidayDecor.qml`. It came in one commit, so reverting that commit removes it.
@@ -228,7 +228,9 @@ brings the running window to the front instead of opening a second one.
   of cards is drawn, and hovering a resource lights up its own lines. Everything starts
   folded, so opening the page only shows the titles of the cards. A click on a resource's link count
   pins them and unfolds what they lead to. Long cards go on in more columns and long lists end in
-  "12 more", so a card is never a long strip. The layout is `core/resource_graph.py`; the page is
+  "12 more", so a card is never a long strip. The button on an unfolded tag sorts its own resources:
+  newest first, or A to Z (remembered per workspace). A flowchart that belongs to a document hangs
+  right under it, or is joined to it by a dashed line when they are under different tags. The layout is `core/resource_graph.py`; the page is
   `ResourceGraphPage` with `GraphCard`, `GraphRow`, `GraphTagPanel` (the tag tree and the progress
   filter) and `GraphDock` (the toolbar). To keep it quick: moving around only moves and scales one
   item (nothing on the board may depend on the pan or the zoom), hover is worked out in one place,

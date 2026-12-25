@@ -89,8 +89,8 @@ ToolBar {
                 spacing: 2
                 Repeater {
                     model: [{ kind: "overview", text: "Overview" },
-                            { kind: "questions", text: "Open questions" },
-                            { kind: "graph", text: "Resource graph" }]
+                            { kind: "graph", text: "Resource graph" },
+                            { kind: "questions", text: "Open questions" }]
                     AppButton {
                         id: pageButton
                         required property var modelData

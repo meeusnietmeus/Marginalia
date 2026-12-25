@@ -175,6 +175,8 @@ QtObject {
     readonly property url iconExpand:Qt.resolvedUrl("icons/maximize-2.svg")
     readonly property url iconShrink: Qt.resolvedUrl("icons/minimize-2.svg")
     readonly property url iconSort: Qt.resolvedUrl("icons/arrow-up-down.svg")
+    readonly property url iconSortAdded: Qt.resolvedUrl("icons/clock-arrow-down.svg")
+    readonly property url iconSortName: Qt.resolvedUrl("icons/arrow-down-a-z.svg")
     readonly property url iconUndo: Qt.resolvedUrl("icons/undo-2.svg")
     readonly property url iconRedo: Qt.resolvedUrl("icons/redo-2.svg")
     readonly property url iconTag: Qt.resolvedUrl("icons/tag.svg")

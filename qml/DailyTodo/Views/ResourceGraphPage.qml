@@ -55,6 +55,7 @@ Item {
     property var nodeById: ({})
     property var areaByTag: ({})
     property var links: []
+    property var belongs: []                     // flowcharts whose document is listed somewhere else
     property bool settled: false                 // it has been shown: what moves from now on, glides
     function readData() {
         nodes = graph.nodes
@@ -73,6 +74,8 @@ Item {
         for (const l of drawn)
             rest[l.count > 4 * few ? 2 : l.count > few ? 1 : 0] += l.line
         restLines = rest
+        belongs = graph.belongs
+        restBelongs = belongs.map(l => l.line).join("")
         hoverKey = ""
         light()
     }
@@ -133,6 +136,7 @@ Item {
     property bool allLinks: true                 // false: links only show on hover
     property string hoverKey: ""                 // the row (or card title) under the pointer
     property bool hoverChip: false               // ... on its link count
+    property bool hoverSort: false               // ... on its sort button
     property var hoverRow: null                  // ... what it is (see rowAt)
     property int pinnedId: -1                    // the resource whose links are pinned
     property int foundId: -1                     // the resource just found with the search field
@@ -140,21 +144,30 @@ Item {
     property color litInk: Theme.text
     property string litLines: ""
     property string litHeads: ""
+    property string litBelongs: ""
+    property string restBelongs: ""
     property var restLines: ["", "", ""]
     readonly property real chipWidth: 36
+    // where the sort button of a tag is, from the right: beside the count (and a card's chevron)
+    function sortMargin(type) { return (type === "card" ? 40 : 15) + (focusStatus === "" ? 26 : 58) }
     onHoverKeyChanged: light()
     onPinnedIdChanged: light()
     function light() {
         const key = pinnedId >= 0 ? "r" + pinnedId
                   : hoverRow && hoverRow.type === "resource" ? hoverKey : ""
         const rows = {}
-        let lines = "", heads = ""
+        let lines = "", heads = "", owned = ""
         if (key !== "") {
             for (const l of links) {
                 if (l.a !== key && l.b !== key) continue
                 rows[l.a] = rows[l.b] = true
                 lines += l.line
                 heads += l.heads
+            }
+            for (const l of belongs) {
+                if (l.a !== key && l.b !== key) continue
+                rows[l.a] = rows[l.b] = true
+                owned += l.line
             }
             if (pinnedId >= 0) rows[key] = true
             const color = pinnedId >= 0 ? (nodeById[pinnedId] ? nodeById[pinnedId].color : -1)
@@ -164,6 +177,7 @@ Item {
         litRows = rows
         litLines = lines
         litHeads = heads
+        litBelongs = owned
     }
     function pin(id) {
         if (pinnedId === id) { unpin(); return }
@@ -245,11 +259,14 @@ Item {
         const bx = (x - panX) / zoom, at = graph.rowAt(bx, (y - panY) / zoom)
         hoverChip = at.type === "resource" && at.count > 0
                     && bx > at.x + graph.rowWidth - 13 - chipWidth - 4
+        const right = at.order ? at.x + at.width - sortMargin(at.type) : 0
+        hoverSort = !!at.order && bx > right - 26 && bx < right + 2
         hoverRow = at.key !== undefined ? at : null
         hoverKey = at.key || ""
     }
     function lookAway() {
         hoverChip = false
+        hoverSort = false
         hoverRow = null
         hoverKey = ""
     }
@@ -259,6 +276,7 @@ Item {
         const at = hoverRow
         if (!at) clearPicks()
         else if (at.type === "more") graph.toggleMore(at.id)
+        else if (hoverSort) graph.cycleSort(at.id)
         else if (at.type !== "resource") graph.toggle(at.id)
         else if (hoverChip) pin(at.id)
         else controller.openResourceById(at.id)
@@ -365,7 +383,7 @@ Item {
                 id: restShape
                 visible: view.allLinks
                 preferredRendererType: Shape.CurveRenderer
-                opacity: view.pinnedId >= 0 ? 0.15 : view.litLines !== "" ? 0.45 : 1
+                opacity: view.pinnedId >= 0 ? 0.15 : view.litLines + view.litBelongs !== "" ? 0.45 : 1
                 Behavior on opacity { NumberAnimation { duration: 140 } }
                 component Rest: ShapePath {
                     property int bucket
@@ -378,6 +396,15 @@ Item {
                 Rest { bucket: 0 }
                 Rest { bucket: 1 }
                 Rest { bucket: 2 }
+                ShapePath {                      // flowcharts to the documents they belong to
+                    strokeColor: Qt.tint(Theme.window, Qt.alpha(Theme.resourceColor("flowchart"), 0.7))
+                    strokeWidth: 1.6 * view.lineScale
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [4, 3]
+                    fillColor: "transparent"
+                    capStyle: ShapePath.FlatCap
+                    PathSvg { path: view.restBelongs }
+                }
             }
             Repeater {
                 model: view.graph.cards
@@ -403,6 +430,15 @@ Item {
                     PathSvg { path: view.litLines }
                 }
                 ShapePath {
+                    strokeColor: Qt.lighter(Theme.resourceColor("flowchart"), 1.2)
+                    strokeWidth: 2 * view.lineScale
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [4, 3]
+                    fillColor: "transparent"
+                    capStyle: ShapePath.FlatCap
+                    PathSvg { path: view.litBelongs }
+                }
+                ShapePath {
                     strokeWidth: -1
                     fillColor: view.litInk
                     PathSvg { path: view.litHeads }
@@ -420,6 +456,8 @@ Item {
             objectName: "graphTip"
             readonly property var row: view.hoverRow && view.hoverRow.type === "resource" ? view.hoverRow : null
             readonly property var node: row ? view.nodeById[row.id] : null
+            // a flowchart's document, unless it is right above it
+            readonly property var owner: node && !row.nested && node.attached >= 0 ? view.nodeById[node.attached] : null
             parent: viewport
             readonly property real leftEdge: row ? row.x * view.zoom + view.panX : 0
             x: leftEdge - width - 12 >= 8 ? leftEdge - width - 12
@@ -428,7 +466,19 @@ Item {
                                           (row.y + row.height / 2) * view.zoom + view.panY - height / 2)) : 0
             text: !node ? "" : node.name + "\n" + (node.tags.length > 0 ? node.tags.join(", ") : "Untagged")
                           + "  ·  " + view.statusLabel(node.status)
+                          + (owner ? "\nFlowchart of " + owner.name : "")
             shown: !!node && !panning.active
+        }
+        AppToolTip {                             // above the sort button
+            objectName: "sortTip"
+            readonly property var row: view.hoverSort ? view.hoverRow : null
+            parent: viewport
+            x: row ? Math.max(8, Math.min(viewport.width - width - 8,
+                         (row.x + row.width - view.sortMargin(row.type) - 12) * view.zoom + view.panX - width / 2)) : 0
+            y: row ? Math.max(8, row.y * view.zoom + view.panY - height - 4) : 0
+            text: !row ? "" : row.order === "name" ? "Sorted A to Z\nClick for date added"
+                                                   : "Sorted by date added, newest first\nClick for A to Z"
+            shown: !!row && !panning.active
         }
     }
 

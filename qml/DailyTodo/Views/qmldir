@@ -32,6 +32,7 @@ ResourceGraph 1.0 ResourceGraph.qml
 ConnectionsPanel 1.0 ConnectionsPanel.qml
 ResourceGraphPage 1.0 ResourceGraphPage.qml
 GraphCard 1.0 GraphCard.qml
+GraphSortButton 1.0 GraphSortButton.qml
 GraphRow 1.0 GraphRow.qml
 GraphTagPanel 1.0 GraphTagPanel.qml
 GraphDock 1.0 GraphDock.qml
