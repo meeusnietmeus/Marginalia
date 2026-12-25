@@ -1632,6 +1632,8 @@ class TodoController(QObject):
         itself, see touchResource)."""
         if not is_status(status) or resource_id not in self._cards:
             return
+        if self._cards[resource_id].kind == "flowchart":  # always finished
+            return
         try:
             self._repo.set_resource_status(resource_id, status)
         except RepositoryError as exc:
@@ -1960,10 +1962,10 @@ class TodoController(QObject):
         except ClientStateError as exc:
             self.notify.emit(f"Couldn't save the setting: {exc}")
 
-    GRAPH_SORTS_KEY = "graph_sorted_by_name"
+    GRAPH_SORTS_KEY = "graph_sorted_by_name"  # (also holds the ones sorted oldest first)
 
     def _graph_sorts(self) -> str:
-        """The tags of this workspace that the Resource graph sorts by name."""
+        """The tags of this workspace that the Resource graph doesn't sort newest first."""
         if self._client is None:
             return ""
         try:

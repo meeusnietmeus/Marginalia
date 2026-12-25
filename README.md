@@ -229,8 +229,9 @@ brings the running window to the front instead of opening a second one.
   folded, so opening the page only shows the titles of the cards. A click on a resource's link count
   pins them and unfolds what they lead to. Long cards go on in more columns and long lists end in
   "12 more", so a card is never a long strip. The button on an unfolded tag sorts its own resources:
-  newest first, or A to Z (remembered per workspace). A flowchart that belongs to a document hangs
-  right under it, or is joined to it by a dashed line when they are under different tags. The layout is `core/resource_graph.py`; the page is
+  newest first, oldest first, or A to Z (remembered per workspace). A flowchart that belongs to a document hangs
+  right under it, or is joined to it by a dashed line when they are under different tags. Flowcharts have no
+  status: they are stored as finished, always. The layout is `core/resource_graph.py`; the page is
   `ResourceGraphPage` with `GraphCard`, `GraphRow`, `GraphTagPanel` (the tag tree and the progress
   filter) and `GraphDock` (the toolbar). To keep it quick: moving around only moves and scales one
   item (nothing on the board may depend on the pan or the zoom), hover is worked out in one place,

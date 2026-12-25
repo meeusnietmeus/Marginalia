@@ -46,6 +46,49 @@ class ResourceStatusTest(unittest.TestCase):
         self.assertEqual(seen[-1], (self.rid, STATUSES[-1]))
         self.assertEqual(self.ctl.resourceInfo(self.rid)["status"], STATUSES[-1])
 
+    def test_a_flowchart_is_always_finished(self):
+        ws = self.ctl.currentWorkspaceId
+        chart = self.repo.add_resource(ws, "C:/x/Plan.CANVAS", "Plan")
+        self.assertEqual(chart.status, "finished")
+
+        def status():
+            return next(r.status for r in self.repo.list_resources(ws) if r.id == chart.id)
+        self.repo.touch_resource(chart.id)
+        self.assertEqual(status(), "finished")
+        self.repo.set_resource_status(chart.id, "in_progress")
+        self.assertEqual(status(), "finished")
+        self.repo.update_resource(self.rid, "C:/x/other.canvas", "Alpha")  # turned into one
+        self.assertEqual({r.status for r in self.repo.list_resources(ws)}, {"finished"})
+        web = self.repo.add_resource(ws, "https://a.example/x.canvas", "A page about canvas")
+        self.assertEqual(web.status, "unopened")
+        seen = []
+        self.ctl.addResource("C:/x/third.canvas", "Third", [])
+        self.ctl.resourceStatusChanged.connect(lambda *change: seen.append(change))
+        self.ctl.setResourceStatus(max(r.id for r in self.repo.list_resources(ws)), "opened")
+        self.assertEqual(seen, [])
+
+    def test_flowcharts_that_were_there_already_become_finished(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "old.db")
+            repo = SqliteTodoRepository(path)
+            ws = repo.list_workspaces()[0].id
+            repo.add_resource(ws, "C:/x/a.canvas", "Chart")
+            repo.add_resource(ws, "C:/x/a.pdf", "Paper")
+            repo.close()
+            conn = sqlite3.connect(path)
+            conn.execute("UPDATE resources SET status = 'opened'")
+            conn.commit()
+            conn.close()
+            SqliteTodoRepository(path).close()
+            conn = sqlite3.connect(path)  # really saved
+            got = dict(conn.execute("SELECT name, status FROM resources"))
+            conn.close()
+        self.assertEqual(got, {"Chart": "finished", "Paper": "opened"})
+
     def test_the_graph_carries_the_status(self):
         graph = build_graph([GraphResource(1, "Doc", "pdf", False, (), (), "finished")], [])
         self.assertEqual(graph.nodes[0].status, "finished")

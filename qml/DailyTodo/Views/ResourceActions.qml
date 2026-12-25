@@ -65,12 +65,15 @@ Item {
             onTriggered: actions.controller.revealInExplorer(menu.info.uri)
         }
 
-        // how far along it is (the graph shows it); "Not opened" turns into "Opened" by itself
-        AppMenuSeparator {}
+        // how far along it is (the graph shows it); "Not opened" turns into "Opened" by itself.
+        // A flowchart has no such thing.
+        AppMenuSeparator { visible: menu.info.kind !== "flowchart"; height: visible ? implicitHeight : 0 }
         Repeater {
             model: actions.controller.statuses()
             StatusMenuItem {
                 required property var modelData
+                visible: menu.info.kind !== "flowchart"
+                height: visible ? implicitHeight : 0
                 status: modelData.key
                 text: modelData.label
                 current: menu.info.status === modelData.key

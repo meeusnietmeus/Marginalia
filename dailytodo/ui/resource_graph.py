@@ -36,7 +36,7 @@ from ..core import (
     lay_out,
     with_ancestors,
 )
-from ..core.resource_graph import CARD_W, HEADER_H, ROW_H, UNTAGGED
+from ..core.resource_graph import CARD_W, HEADER_H, ORDERS, ROW_H, UNTAGGED
 from ..storage import RepositoryError, TodoRepository
 from .keyed_list_model import KeyedListModel
 
@@ -78,7 +78,7 @@ class ResourceGraphModel(QObject):
         parent: QObject | None = None,
         delay_ms: int = LOADING_DELAY_MS,
         compute: Callable[..., ResourceGraph] = build_graph,
-        load_sorts: Callable[[], str] = lambda: "",  # the tags sorted by name: "3,8,-1"
+        load_sorts: Callable[[], str] = lambda: "",  # the tags not sorted newest first (see _read_sorts)
         save_sorts: Callable[[str], None] = lambda sorts: None,
     ):
         super().__init__(parent)
@@ -251,10 +251,10 @@ class ResourceGraphModel(QObject):
 
     @Slot(int)
     def cycleSort(self, tag: int) -> None:
-        """Sort a tag's own resources the other way: by date added (newest first) or by name."""
+        """Sort a tag's own resources the next way: newest first, oldest first, by name."""
         if self._graph:
-            self._folding.by_name ^= {tag}
-            self._save_sorts(",".join(map(str, sorted(self._folding.by_name))))
+            self._folding.next_order(tag)
+            self._save_sorts(_write_sorts(self._folding.orders))
             self._place()
 
     @Slot(bool)
@@ -262,7 +262,7 @@ class ResourceGraphModel(QObject):
         """Unfold every tag, or fold them all, cards included; the cards are arranged anew for it."""
         if not self._graph:
             return
-        self._folding = Folding(dict.fromkeys(self._graph.held, True) if open_ else {}, by_name=self._folding.by_name)
+        self._folding = Folding(dict.fromkeys(self._graph.held, True) if open_ else {}, orders=self._folding.orders)
         self._columns = arrange(self._graph, self._folding)
         self._place()
 
@@ -310,8 +310,7 @@ class ResourceGraphModel(QObject):
             return
         if self._sorts_of != self._workspace_id():
             self._sorts_of = self._workspace_id()
-            known = self._load_sorts().split(",")
-            self._folding.by_name = {int(t) for t in known if t.removeprefix("-").isdecimal()}
+            self._folding.orders = _read_sorts(self._load_sorts())
         tags = self._tags()
         names = {t.id: t.name for t in tags}
         graph_tags = tuple(GraphTag(t.id, t.name, t.parent_id, t.color) for t in tags)
@@ -393,6 +392,20 @@ class ResourceGraphModel(QObject):
         if loading != self._loading:
             self._loading = loading
             self.loadingChanged.emit()
+
+
+def _write_sorts(orders: Mapping[int, str]) -> str:
+    """{3: "name", 8: "oldest"} as "3,8:oldest" (a tag by itself: by name, once the only other order)."""
+    return ",".join(str(t) if order == "name" else f"{t}:{order}" for t, order in sorted(orders.items()))
+
+
+def _read_sorts(text: str) -> dict[int, str]:
+    orders = {}
+    for part in text.split(","):
+        tag, _, order = part.partition(":")
+        if tag.removeprefix("-").isdecimal() and (order or "name") in ORDERS:
+            orders[int(tag)] = order or "name"
+    return orders
 
 
 def _plain(item: object) -> dict:
