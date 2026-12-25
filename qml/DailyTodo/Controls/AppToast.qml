@@ -11,7 +11,7 @@ Rectangle {
     property real maximumWidth: 400
 
     function show(message) {
-        label.text = message
+        label.content = message
         toast.opacity = 1
         hideTimer.restart()
     }
@@ -26,7 +26,7 @@ Rectangle {
 
     InputBlocker {}                             // floats over the page: nothing under it reacts
 
-    Label {
+    ContentText {
         id: label
         anchors.centerIn: parent
         width: parent.width - 32

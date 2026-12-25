@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Callable, Literal, Sequence
 from urllib.parse import unquote, urlparse
 
+from .markdown import cut_at
 from .models import Resource, ResourceId, TagId
 from .video import is_youtube
 
@@ -154,7 +155,9 @@ def delete_warning(name: str, notes: int, questions: int, todos: int) -> str:
 
 
 def _truncate(text: str) -> str:
-    return text if len(text) <= MAX_TITLE else text[: MAX_TITLE - 1] + "…"
+    if len(text) <= MAX_TITLE:
+        return text
+    return text[: cut_at(text, MAX_TITLE - 1) or MAX_TITLE - 1] + "…"  # (not halfway a formula)
 
 
 def describe(

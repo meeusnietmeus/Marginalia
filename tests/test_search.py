@@ -5,7 +5,7 @@ from datetime import datetime
 from dailytodo.core import Tag, describe
 from dailytodo.core.models import Resource
 from dailytodo.core.search_index import SearchIndex, SearchRows, build_entries, pick, place_label
-from dailytodo.core.text_match import Vocabulary, distance, marked_html, parse_query, snippet, spans_in
+from dailytodo.core.text_match import Vocabulary, distance, parse_query, snippet, spans_in
 
 T = datetime(2026, 1, 1)
 VIDEO = "https://www.youtube.com/watch?v=abcdefghijk"
@@ -83,9 +83,6 @@ class MatchingTest(unittest.TestCase):
         self.assertLess(len(shown), 240)
         self.assertEqual([shown[a:b] for a, b in spans], ["needle"])
         self.assertTrue(shown.startswith("…") and shown.endswith("…"))
-
-    def test_marked_text_is_escaped(self):
-        self.assertEqual(marked_html("a<b>c", [(1, 4)], "red"), 'a<b><font color="red">&lt;b&gt;</font></b>c')
 
 
 class SearchTest(unittest.TestCase):

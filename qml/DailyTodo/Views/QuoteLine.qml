@@ -1,5 +1,6 @@
 import QtQuick
 import DailyTodo.Style
+import DailyTodo.Controls
 
 // The highlighted passage a note or question is about: a short italic quote behind a yellow bar,
 // the colour of the highlight itself. Set the width; the height follows the text.
@@ -18,12 +19,12 @@ Item {
         radius: 1.5
         color: quote.barColor
     }
-    Text {
+    ContentText {
         id: label
         property string rawText
         x: 9
         width: parent.width - 9
-        text: "“" + rawText.replace(/\s+/g, " ") + "”"
+        content: "“" + rawText.replace(/\s+/g, " ") + "”"
         wrapMode: Text.Wrap
         maximumLineCount: 2
         elide: Text.ElideRight

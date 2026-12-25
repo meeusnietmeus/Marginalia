@@ -18,8 +18,9 @@ from typing import Callable, Mapping, Sequence
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from ..core import ResourceCard, ResourceId, SearchRows, Tag, time_ago, to_edit_text
+from ..core.markdown import mark
 from ..core.search_index import FEW, FILTERS, MEDIA, Entry, Hit, Results, SearchIndex, build_entries, count, pick, place_label
-from ..core.text_match import Query, marked_html, parse_query, snippet
+from ..core.text_match import Query, parse_query, snippet
 from ..storage.text_index import PageHits, TextIndex
 from ..text_worker import TextIndexer
 from .keyed_list_model import KeyedListModel
@@ -34,7 +35,7 @@ MARKS = 12  # matches lit up on a page that was opened
 class ResultRow:
     key: str
     kind: str
-    text: str  # styled: the matches are coloured
+    text: str  # with what was found marked (see core/markdown.py)
     resource: str  # the name of its resource ("" for a tag or todo)
     resource_kind: str
     missing: bool
@@ -71,7 +72,6 @@ class Request:
     media: str
     whole_word: bool
     limit: int
-    colour: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +162,7 @@ class Searcher:
             hits = pick(results.hits, request.filter)
         shown = hits[:request.limit]
         return Answer(
-            request, [self._row(h.entry, results, query, request.colour) for h in shown],
+            request, [self._row(h.entry, results, query) for h in shown],
             {h.entry.key: h.entry for h in shown}, results.counts, results.near, not query.empty,
             results.stands_for, query.literals)
 
@@ -170,7 +170,7 @@ class Searcher:
         card = self._cards.get(entry.resource_id)
         return card is not None and card.missing
 
-    def _row(self, entry: Entry, results: Results, query: Query, colour: str) -> ResultRow:
+    def _row(self, entry: Entry, results: Results, query: Query) -> ResultRow:
         card = self._cards.get(entry.resource_id)
         text, spans = snippet(entry.text, results.stands_for, query.literals)
         place = place_label(entry, card)
@@ -182,7 +182,7 @@ class Searcher:
                 day = date.fromisoformat(entry.when)
                 place = f"{day:%a} {day.day} {day:%b}" + ("" if day.year == self._now().year else f" {day.year}")
         return ResultRow(
-            entry.key, entry.kind, marked_html(text, spans, colour), card.name if card else "",
+            entry.key, entry.kind, mark(text, spans), card.name if card else "",
             card.kind if card else "", self._missing(entry), place, " ".join(entry.about.split())[:200],
             entry.color, entry.status, entry.more)
 
@@ -302,11 +302,11 @@ class WorkspaceSearch(QObject):
         self._put("refresh", snapshot)
         self._read_documents(snapshot)
 
-    @Slot(str, str, str, bool, str)
-    def run(self, text: str, name: str, media: str, whole_word: bool, colour: str) -> None:
+    @Slot(str, str, str, bool)
+    def run(self, text: str, name: str, media: str, whole_word: bool) -> None:
         """Search. The answer comes with ``answered``; a newer call overtakes an older one."""
         self._ask(Request(0, text, name if name in FILTERS else "all", media if media in MEDIA else "",
-                          whole_word, PAGE, colour))
+                          whole_word, PAGE))
 
     @Slot()
     def loadMore(self) -> None:

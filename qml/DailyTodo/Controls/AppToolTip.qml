@@ -18,8 +18,8 @@ ToolTip {
 
     property real maxTextWidth: 320        // longer text wraps
 
-    contentItem: Text {
-        text: tip.text
+    contentItem: ContentText {
+        content: tip.text
         width: Math.min(implicitWidth, tip.maxTextWidth)
         wrapMode: Text.Wrap
         font.pixelSize: 12

@@ -168,8 +168,8 @@ AppDialog {
             visible: dialog.hasRows
             spacing: 10
             Layout.fillWidth: true
-            Text {
-                text: dialog.importable + (dialog.importable === 1 ? " file" : " files") + " to import"
+            ContentText {
+                content: dialog.importable + (dialog.importable === 1 ? " file" : " files") + " to import"
                       + (rows.count > dialog.importable ? " · " + (rows.count - dialog.importable) + " already in the library" : "")
                 font.pixelSize: 13
                 color: Theme.text
@@ -269,9 +269,9 @@ AppDialog {
                             }
                         }
                     }
-                    Text {
+                    ContentText {
                         Layout.fillWidth: true
-                        text: row.duplicate ? "Already in the library, skipped" : row.folder
+                        content: row.duplicate ? "Already in the library, skipped" : row.folder
                         elide: Text.ElideMiddle
                         font.pixelSize: 11
                         color: row.duplicate ? Theme.warning : Theme.textFaint
@@ -315,13 +315,13 @@ AppDialog {
             ColumnLayout {
                 spacing: 1
                 Layout.fillWidth: true
-                Label {
-                    text: "Move " + dialog.outside + (dialog.outside === 1 ? " file" : " files") + " to the workspace folder"
+                ContentText {
+                    content: "Move " + dialog.outside + (dialog.outside === 1 ? " file" : " files") + " to the workspace folder"
                     font.pixelSize: 13
                     color: Theme.text
                 }
-                Label {
-                    text: dialog.workspaceFolder
+                ContentText {
+                    content: dialog.workspaceFolder
                     elide: Text.ElideMiddle
                     font.pixelSize: 11
                     color: Theme.textFaint

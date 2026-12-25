@@ -115,13 +115,13 @@ Item {
                 color: Qt.rgba(1, 1, 1, 0.28)
             }
         }
-        Text {
+        ContentText {
             anchors.fill: parent
             anchors.leftMargin: 12
             anchors.rightMargin: 12
             verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignHCenter
-            text: graph.centerName
+            content: graph.centerName
             elide: Text.ElideRight
             font.pixelSize: 12
             font.weight: Font.DemiBold
@@ -168,10 +168,10 @@ Item {
                     kind: node.modelData.kind
                     missing: node.modelData.missing
                 }
-                Text {
+                ContentText {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - 26
-                    text: node.modelData.name
+                    content: node.modelData.name
                     elide: Text.ElideRight
                     font.pixelSize: 12
                     color: node.modelData.missing ? Theme.textFaint : Theme.text

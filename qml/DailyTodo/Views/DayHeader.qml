@@ -20,9 +20,9 @@ RowLayout {
     property int total: 0
     spacing: 10
 
-    Label {
+    ContentText {
         id: titleLabel
-        text: header.title
+        content: header.title
         font.family: Theme.serifFont
         font.pixelSize: 17
         font.bold: header.isToday
@@ -30,7 +30,7 @@ RowLayout {
     }
     CapsLabel {
         visible: header.total > 0
-        text: header.done === header.total ? "all done" : header.done + " of " + header.total + " done"
+        content: header.done === header.total ? "all done" : header.done + " of " + header.total + " done"
         color: header.done === header.total ? Theme.ringDone : header.isPast ? Theme.textFaint : Theme.textMuted
         Layout.alignment: Qt.AlignVCenter
         Layout.topMargin: 2

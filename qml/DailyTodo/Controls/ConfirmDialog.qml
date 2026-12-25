@@ -28,10 +28,10 @@ AppDialog {
         spacing: 14
 
         DialogTitle {
-            text: dialog.title
+            content: dialog.title
         }
-        Label {
-            text: dialog.message
+        ContentText {
+            content: dialog.message
             wrapMode: Text.Wrap
             font.pixelSize: 13
             color: Theme.textMuted

@@ -37,20 +37,20 @@ MenuItem {
                 sourceSize: Qt.size(Theme.iconSize, Theme.iconSize)
                 color: control.tint
             }
-            Text {
-                text: control.text
+            ContentText {
+                content: control.text
                 font.pixelSize: 13
                 color: control.tint
                 verticalAlignment: Text.AlignVCenter
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
-        Text {
+        ContentText {
             id: hintText
             visible: control.hint !== ""
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            text: control.hint
+            content: control.hint
             font.pixelSize: 11
             color: Theme.textFaint
         }

@@ -15,6 +15,7 @@ ApplicationWindow {
 
     // Both set from Python (dailytodo/app.py) via setInitialProperties.
     required property var controller
+    Binding { target: TextLayers; property: "engine"; value: root.controller }   // (it draws all text)
     property string appTitle: "Marginalia"
     // Takes over the window's title bar (Windows only, see window_chrome.py): null or not
     // `active` keeps the normal one.

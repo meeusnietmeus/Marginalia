@@ -1,4 +1,8 @@
-"""Light markdown for todo text: ``- bullet``, ``*italic*``, ``**bold**``, ``$formula$`` and ``code``.
+"""Light markdown: ``- bullet``, ``# heading``, ``*italic*``, ``**bold**``, ``$formula$`` and ``code``.
+
+Together with references.py these are the layers every text goes through on its way to the screen (the
+picture of it is in qml/DailyTodo/Controls/TextLayers.qml). Code and formulas come before the rest,
+or the stars in ``$a*b*c$`` would make it italic.
 
 The stored text keeps the raw markers; this only decides how to *show* it. It works on the pieces
 ``references.segments`` produced, so bold and italic can wrap a link or a reference too. The markers
@@ -12,18 +16,63 @@ from __future__ import annotations
 import re
 
 _PLACEHOLDER = "￼"  # stands in for a non-text piece (link, resource, tag) while scanning
-_BULLET = re.compile(r"^([ \t]*)-( )", re.MULTILINE)
+_BULLET = re.compile(r"^([ \t]*)[-*]( )", re.MULTILINE)
+_HEADING = re.compile(r"^(#{1,6} +)(?=\S)", re.MULTILINE)
 _BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
 # $...$ opens before a non-space, closes after one and not before a digit: "$5 and $6" is prices
 _MATH = re.compile(r"\$(?=[^\s$])([^$\n" + _PLACEHOLDER + r"]+?)(?<=[^\s$])\$(?!\d)")
+# $$...$$, a formula on its own in other programs
+_DISPLAY = re.compile(r"\$\$ *([^$\n" + _PLACEHOLDER + r"]+?) *\$\$")
+# ```code``` over several lines, with or without the name of its language
+_FENCE = re.compile(r"```(?:[\w+#.-]*\n)?([^`" + _PLACEHOLDER + r"]+?)\n?```")
 # `code`: anything but a backtick, on one line
 _CODE = re.compile(r"`([^`\n" + _PLACEHOLDER + r"]+)`")
 _ITALIC = re.compile(r"\*(?=[^\s*])(.+?)(?<=[^\s*])\*")
 BULLET_CHAR = "•"
+MARK, UNMARK = "\ue000", "\ue001"  # around what a search found (private characters: nobody types them)
+_WHOLE = (_CODE, _DISPLAY, _MATH, _BOLD)
+
+
+def cut_at(text: str, position: int) -> int:
+    """Where to cut ``text`` instead of at ``position``, so that no formula, code or bold part is cut
+    in half: before it."""
+    for pattern in _WHOLE:
+        for match in pattern.finditer(text):
+            if match.start() < position < match.end():
+                position = match.start()
+    return position
+
+
+def mark(text: str, spans: list[tuple[int, int]]) -> str:
+    """``text`` with these parts marked as found, for ``split_marks`` to see after the other layers."""
+    parts, at = [], 0
+    for start, end in spans:
+        parts += [text[at:start], MARK, text[start:end], UNMARK]
+        at = end
+    return "".join(parts) + text[at:]
+
+
+def split_marks(pieces: list[dict]) -> list[dict]:
+    """Take the marks out again: every piece gets "marked", and is split where that changes. Code and
+    formulas stay whole, and are marked when anything in them is."""
+    out: list[dict] = []
+    on = False
+    for piece in pieces:
+        runs: list[tuple[str, bool]] = []
+        for part in re.split(f"([{MARK}{UNMARK}])", piece["text"]):
+            if part in (MARK, UNMARK):
+                on = part == MARK
+            elif part:
+                runs.append((part, on))
+        if {piece["type"], piece.get("inner")} & {"code", "math"} and runs:
+            runs = [("".join(t for t, _ in runs), any(m for _, m in runs))]
+        out += [{**piece, "text": t, "marked": m} for t, m in runs]
+    return out
 
 
 def style_pieces(pieces: list[dict]) -> list[dict]:
-    """Give every piece "bold" / "italic" flags, drop the markers and turn ``- `` into a bullet."""
+    """Give every piece "bold" / "italic" flags and a "heading" level (0: none), drop the markers
+    and turn ``- `` into a bullet."""
     flat: list[str] = []
     owner: list[tuple[int, int]] = []  # flat index -> (piece index, offset inside its text)
     for index, piece in enumerate(pieces):
@@ -40,7 +89,7 @@ def style_pieces(pieces: list[dict]) -> list[dict]:
     atoms: dict[int, tuple[str, str]] = {}
     in_atom = [False] * len(text)
     scan = text
-    for kind, pattern in (("code", _CODE), ("math", _MATH)):
+    for kind, pattern in (("code", _FENCE), ("code", _CODE), ("math", _DISPLAY), ("math", _MATH)):
         for match in pattern.finditer(scan):
             atoms[match.start()] = (kind, match.group(1))
             for i in range(match.start(), match.end()):
@@ -53,7 +102,16 @@ def style_pieces(pieces: list[dict]) -> list[dict]:
     italic = [False] * len(text)
 
     for match in _BULLET.finditer(text):
-        flat[match.start() + len(match.group(1))] = BULLET_CHAR
+        if not in_atom[match.start() + len(match.group(1))]:
+            flat[match.start() + len(match.group(1))] = BULLET_CHAR
+    heading = [0] * len(text)
+    for match in _HEADING.finditer(text):
+        if not in_atom[match.start()]:
+            end = text.find("\n", match.start())
+            for i in range(match.start(), len(text) if end < 0 else end):
+                heading[i] = match.group(1).count("#")
+                removed[i] = i < match.end()
+                bold[i] = True
 
     # emphasis never crosses a line: scan each line on its own
     line_start = 0
@@ -69,20 +127,20 @@ def style_pieces(pieces: list[dict]) -> list[dict]:
         if in_atom[i]:
             if i in atoms:  # code or a formula is one piece; its other characters are skipped
                 out.append({"type": atoms[i][0], "text": atoms[i][1], "id": -1, "missing": False,
-                            "url": "", "bold": bold[i], "italic": italic[i]})
+                            "url": "", "bold": bold[i], "italic": italic[i], "heading": heading[i]})
             continue
         if removed[i]:
             continue
         index, _ = owner[i]
         piece = pieces[index]
-        flags = (bold[i], italic[i])
+        flags = (bold[i], italic[i], heading[i])
         if piece["type"] != "text":
-            out.append({**piece, "bold": flags[0], "italic": flags[1]})
+            out.append({**piece, "bold": flags[0], "italic": flags[1], "heading": flags[2]})
         elif out and out[-1]["type"] == "text" and out[-1]["_src"] == index \
-                and (out[-1]["bold"], out[-1]["italic"]) == flags:
+                and (out[-1]["bold"], out[-1]["italic"], out[-1]["heading"]) == flags:
             out[-1]["text"] += char
         else:
-            out.append({**piece, "text": char, "bold": flags[0], "italic": flags[1], "_src": index})
+            out.append({**piece, "text": char, "bold": flags[0], "italic": flags[1], "heading": flags[2], "_src": index})
     for piece in out:
         piece.pop("_src", None)
     return out

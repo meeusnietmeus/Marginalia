@@ -5,7 +5,7 @@ import DailyTodo.Style
 Rectangle {
     id: pill
 
-    property alias text: label.text
+    property alias text: label.content
     property alias textColor: label.color
     property color tint: Theme.text            // the pill is a faint wash of this colour
 

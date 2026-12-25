@@ -59,7 +59,7 @@ AppDialog {
         spacing: 10
 
         DialogTitle {
-            text: picker.title
+            content: picker.title
             font.pixelSize: 20
         }
 
@@ -72,8 +72,8 @@ AppDialog {
                 enabled: picker.canGoBack
                 onClicked: picker.step(-1)
             }
-            Label {
-                text: picker.weekLocale.monthName(picker.shownMonth) + " " + picker.shownYear
+            ContentText {
+                content: picker.weekLocale.monthName(picker.shownMonth) + " " + picker.shownYear
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: 14
                 color: Theme.text
@@ -91,9 +91,9 @@ AppDialog {
         DayOfWeekRow {
             locale: grid.locale
             Layout.fillWidth: true
-            delegate: Text {
+            delegate: ContentText {
                 required property var model
-                text: model.shortName
+                content: model.shortName
                 horizontalAlignment: Text.AlignHCenter
                 font.pixelSize: 11
                 color: Theme.textMuted
@@ -119,10 +119,10 @@ AppDialog {
                 color: allowed && hover.hovered ? Theme.hover : "transparent"
                 border.color: inMonth && model.today ? Theme.accent : "transparent"
 
-                Text {
+                ContentText {
                     anchors.centerIn: parent
                     visible: cell.inMonth
-                    text: cell.model.day
+                    content: cell.model.day
                     font.pixelSize: 13
                     color: cell.allowed ? Theme.text : Theme.textFaint
                     opacity: cell.allowed ? 1 : 0.5

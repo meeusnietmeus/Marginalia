@@ -68,7 +68,7 @@ ColumnLayout {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 anchors.topMargin: 4
-                text: heading.page === 0 ? "Global" : "Page " + heading.page
+                content: heading.page === 0 ? "Global" : "Page " + heading.page
                 color: heading.page === panel.currentPage ? Theme.accent : Theme.textFaint
             }
             // a page heading goes to that page (the global notes have no page)
@@ -114,13 +114,13 @@ ColumnLayout {
                 kind: row.modelData.kind
                 missing: row.modelData.missing
             }
-            Text {
+            ContentText {
                 anchors.left: tile.right
                 anchors.leftMargin: 10
                 anchors.right: caption.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.modelData.name
+                content: row.modelData.name
                 elide: Text.ElideRight
                 font.pixelSize: 13
                 color: row.modelData.missing ? Theme.textFaint : Theme.text
@@ -131,7 +131,7 @@ ColumnLayout {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: panel.back
-                text: row.modelData.page > 0 ? "p. " + row.modelData.page : "global"
+                content: row.modelData.page > 0 ? "p. " + row.modelData.page : "global"
                 color: Theme.textFaint
             }
 
@@ -157,7 +157,7 @@ ColumnLayout {
             width: list.width - 8
             topPadding: 6
             wrapMode: Text.Wrap
-            text: panel.back ? "No other resource mentions this one yet"
+            content: panel.back ? "No other resource mentions this one yet"
                              : "This document doesn't mention other resources yet. Type @ in a note to link one"
             color: Theme.textFaint
         }

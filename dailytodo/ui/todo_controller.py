@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import Property, QDir, QObject, QProcess, QStandardPaths, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QGuiApplication, QTextCharFormat, QTextCursor
+from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickTextDocument
 
 from ..core import (
@@ -82,8 +83,9 @@ from ..core import (
     time_ago,
     unified_rows,
 )
+from ..core.markdown import split_marks
 from ..powerpoint import ExportResult, convert_to_pptx, export_pdf
-from ..formula_worker import FormulaWorker
+from ..formula_worker import Formula, FormulaWorker
 from ..math_images import cached_formula
 from ..thumbnails import cached_thumbnail, fetch_thumbnail
 from ..titles import fetch_html_title
@@ -98,6 +100,7 @@ from ..storage import (
     prune_backups,
     write_text_unique,
 )
+from . import formula_pictures
 from .backlog_list_model import BacklogListModel, BacklogTodo
 from .day_list_model import DayListModel
 from .notes_session import NotesSession
@@ -192,7 +195,9 @@ class TodoController(QObject):
         self._annotation_state: dict[int, str] = {}  # for the debug info
         self._exporting: set[int] = set()  # presentations being turned into a PDF right now
         self._annotations_cache: dict[tuple[str, float], list[dict]] = {}
-        self._formulas: dict[tuple[str, str, float], dict] = {}  # {"waiting": True}: being drawn
+        self._formulas: dict[Formula, dict] = {}  # {"waiting": True}: being drawn
+        self._formula_provider = False
+        self._formula_lines: dict[tuple[str, float], tuple[float, int]] = {}
         self._formula_worker = FormulaWorker(
             _math_folder(), lambda key, drawn: self._formulaDrawn.emit(key, drawn))
         self._formulaDrawn.connect(self._keep_formula)
@@ -1834,14 +1839,20 @@ class TodoController(QObject):
         exists so QML can bind to ``referencesRevision`` and re-render after renames."""
         return segments(text, self._name_of)
 
-    @Slot(str, str, float, result="QVariantMap")
-    def formulaImage(self, latex: str, colour: str, pixel_size: float) -> dict:
-        """A ``$formula$`` as a picture for rich text: {"url", "width", "height"}, or {} when it
+    @Slot(str, result="QVariantList")
+    def markedPieces(self, text: str) -> list[dict]:
+        """Text that is shown as it is, but for what a search marked in it (see core/markdown.py)."""
+        return split_marks([{"type": "text", "text": text}])
+
+    @Slot(str, str, float, str, result="QVariantMap")
+    def formulaImage(self, latex: str, colour: str, pixel_size: float, family: str) -> dict:
+        """A ``$formula$`` as a picture: {"url", "label" (its url in a StyledText), "width", "height"}, or {} when it
         can't be drawn (the text then shows the formula as typed). One that was never drawn before
-        is {"waiting": True} for now: it is drawn in the background, then formulasDrawn fires."""
-        key = (latex, colour, pixel_size)
+        is {"waiting": True} for now: it is drawn in the background, then formulasDrawn fires.
+        ``family``: the font of a Text.StyledText, or "" for rich text; they centre pictures differently."""
+        key = (latex, colour, pixel_size, self._formula_line(family, pixel_size))
         if key not in self._formulas:
-            drawn = cached_formula(latex, colour, pixel_size, _math_folder())
+            drawn = cached_formula(*key, _math_folder())
             if drawn is None:
                 self._formulas[key] = {"waiting": True}
                 self._formula_worker.draw(key)
@@ -1849,14 +1860,32 @@ class TodoController(QObject):
                 self._formulas[key] = self._formula_view(drawn)
         return self._formulas[key]
 
-    @staticmethod
-    def _formula_view(drawn: dict | None) -> dict:
+    def _formula_line(self, family: str, pixel_size: float) -> tuple[float, int]:
+        """Where the text centres a picture, for math_images.py."""
+        if family == "":
+            return round(pixel_size * 0.26, 2), 0  # half an x above the line the letters stand on
+        if (family, pixel_size) not in self._formula_lines:
+            font = QFont(family)
+            font.setPixelSize(max(1, round(pixel_size)))
+            metrics = QFontMetrics(font)
+            height = metrics.ascent() + metrics.descent()  # half a line up from the bottom of it
+            self._formula_lines[family, pixel_size] = (height / 2 - metrics.descent(), height)
+        return self._formula_lines[family, pixel_size]
+
+    def show_formulas_in(self, engine: QQmlEngine) -> None:
+        """Labels get their formulas from formula_pictures.py from now on, which is sharper."""
+        engine.addImageProvider(formula_pictures.NAME, formula_pictures.FormulaPictures(_math_folder()))
+        self._formula_provider = True
+
+    def _formula_view(self, drawn: dict | None) -> dict:
         if drawn is None:
             return {}
-        return {"url": QUrl.fromLocalFile(drawn["path"]).toString(), "width": drawn["width"],
-                "height": drawn["height"]}
+        path = drawn["path"]
+        url = QUrl.fromLocalFile(path).toString()
+        label = f"image://{formula_pictures.NAME}/{Path(path).name}" if self._formula_provider else url
+        return {"url": url, "label": label, "width": drawn["width"], "height": drawn["height"]}
 
-    def _keep_formula(self, key: tuple[str, str, float], drawn: dict | None) -> None:
+    def _keep_formula(self, key: Formula, drawn: dict | None) -> None:
         self._formulas[key] = self._formula_view(drawn)
         if not self._formulas_timer.isActive():
             self._formulas_timer.start()

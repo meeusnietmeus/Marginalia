@@ -46,9 +46,9 @@ Item {
                 sourceSize: Qt.size(15, 15)
                 color: add.textColor
             }
-            Text {
+            ContentText {
                 anchors.verticalCenter: parent.verticalCenter
-                text: add.text
+                content: add.text
                 font.pixelSize: 13
                 color: add.textColor
             }
@@ -163,10 +163,10 @@ Item {
                                 "Right-drag or middle-drag  ·  scroll", "move around  ·  zoom",
                                 "Right-click", "everything else",
                                 "Ctrl+D  ·  Del", "duplicate  ·  delete"]
-                        Text {
+                        ContentText {
                             required property int index
                             required property string modelData
-                            text: modelData
+                            content: modelData
                             font.pixelSize: 12
                             color: index % 2 === 0 ? Theme.text : Theme.textMuted
                         }

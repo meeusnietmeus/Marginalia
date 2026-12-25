@@ -199,13 +199,12 @@ Item {
             width: parent.width
             height: Math.max(20, node.editing ? (editor.item ? editor.item.contentHeight : 0) : titleText.implicitHeight)
 
-            Text {
+            ContentText {
                 id: titleText
                 visible: !node.editing
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - (fold.visible ? fold.width + 6 : 0)
-                text: node.title !== "" ? node.title : "Untitled"
-                textFormat: Text.PlainText
+                content: node.title !== "" ? node.title : "Untitled"
                 wrapMode: Text.Wrap
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
@@ -229,9 +228,9 @@ Item {
                     id: foldRow
                     anchors.centerIn: parent
                     spacing: 3
-                    Text {
+                    ContentText {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: { node.chart.revision; return node.hasChildren ? node.chart.descendants(node.nid).length : 0 }
+                        content: { node.chart.revision; return node.hasChildren ? node.chart.descendants(node.nid).length : 0 }
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                         color: node.collapsed || foldHover.hovered ? Theme.text : Theme.textMuted
@@ -254,14 +253,12 @@ Item {
             }
         }
         // a note always shows its text
-        Text {
+        ContentText {
             visible: node.note && !node.editing && node.body !== ""
             width: parent.width
-            text: node.note ? node.body : ""
-            textFormat: Text.MarkdownText
+            content: node.note ? node.body : ""
             wrapMode: Text.Wrap
             font.pixelSize: 13
-            lineHeight: 1.15
             color: Qt.alpha(Theme.text, 0.88)
         }
         Item {                                   // (room for the editor of a note)
@@ -346,9 +343,9 @@ Item {
             Keys.onPressed: (event) => {
                 event.accepted = node.chart.editorKey(node.nid, event)
             }
-            Text {
+            ContentText {
                 visible: field.length === 0
-                text: node.note ? "Write a note" : node.listItem ? "List item" : "Title"
+                content: node.note ? "Write a note" : node.listItem ? "List item" : "Title"
                 font: field.font
                 color: Theme.textFaint
             }
@@ -440,9 +437,9 @@ Item {
                     sourceSize: Qt.size(13, 13)
                     color: addHover.hovered || addRow.dropping ? Theme.ringDone : Theme.textFaint
                 }
-                Text {
+                ContentText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: addRow.dropping ? "Add to this list" : "Add item"
+                    content: addRow.dropping ? "Add to this list" : "Add item"
                     font.pixelSize: 12
                     color: addHover.hovered || addRow.dropping ? Theme.text : Theme.textFaint
                 }

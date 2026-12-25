@@ -65,11 +65,11 @@ Item {
         Item {
             width: sw.segmentWidth
             height: parent.height
-            Text {
+            ContentText {
                 id: leftLabel
                 visible: !sw.useIcons
                 anchors.centerIn: parent
-                text: sw.leftText
+                content: sw.leftText
                 font.pixelSize: 12
                 font.bold: !sw.rightActive
                 color: sw.rightActive ? Theme.textMuted : Theme.text
@@ -85,11 +85,11 @@ Item {
         Item {
             width: sw.segmentWidth
             height: parent.height
-            Text {
+            ContentText {
                 id: rightLabel
                 visible: !sw.useIcons
                 anchors.centerIn: parent
-                text: sw.rightText
+                content: sw.rightText
                 font.pixelSize: 12
                 font.bold: sw.rightActive
                 color: sw.rightActive ? Theme.text : Theme.textMuted

@@ -62,7 +62,7 @@ AppDialog {
         spacing: 16
 
         DialogTitle {
-            text: dialog.editing ? "Edit tag" : (dialog.parentId >= 0 ? "New sub-tag" : "New tag")
+            content: dialog.editing ? "Edit tag" : (dialog.parentId >= 0 ? "New sub-tag" : "New tag")
         }
 
         AppTextField {

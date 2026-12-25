@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import DailyTodo.Style
+import DailyTodo.Controls
 
 // One status to pick in a resource's menu: its glyph, its name, and a tick on the current one.
 MenuItem {
@@ -28,9 +29,9 @@ MenuItem {
                 status: control.status
                 size: 14
             }
-            Text {
+            ContentText {
                 anchors.verticalCenter: parent.verticalCenter
-                text: control.text
+                content: control.text
                 font.pixelSize: 13
                 color: control.current ? Theme.text : Theme.textMuted
                 font.weight: control.current ? Font.DemiBold : Font.Normal

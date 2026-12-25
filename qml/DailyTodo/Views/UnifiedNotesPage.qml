@@ -112,8 +112,8 @@ Item {
                     font.weight: Font.DemiBold
                     color: Theme.text
                 }
-                Text {
-                    text: view.title
+                ContentText {
+                    content: view.title
                     font.pixelSize: 13
                     color: Theme.textMuted
                     elide: Text.ElideRight
@@ -151,9 +151,9 @@ Item {
                     }
                 }
             }
-            Text {
+            ContentText {
                 visible: view.query.trim() !== ""
-                text: view.matches.length === 0 ? "No match" : (view.matchPos + 1) + " / " + view.matches.length
+                content: view.matches.length === 0 ? "No match" : (view.matchPos + 1) + " / " + view.matches.length
                 font.pixelSize: 12
                 color: view.matches.length === 0 ? Theme.textFaint : Theme.textMuted
                 Layout.minimumWidth: 52
@@ -195,10 +195,10 @@ Item {
     }
 
     // ------------------------------------------------------------------ nothing to show
-    Text {
+    ContentText {
         visible: view.rows.length === 0
         anchors.centerIn: parent
-        text: view.filter === "all" ? "Nothing written about this yet.\nNotes and questions you add in the document show up here."
+        content: view.filter === "all" ? "Nothing written about this yet.\nNotes and questions you add in the document show up here."
                                     : "Nothing matches this filter."
         horizontalAlignment: Text.AlignHCenter
         font.pixelSize: 14
@@ -239,8 +239,8 @@ Item {
                 height: row.isPage ? 56 : 0
                 spacing: 10
 
-                Text {
-                    text: row.modelData.label || ""
+                ContentText {
+                    content: row.modelData.label || ""
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
                     color: Theme.text
@@ -329,7 +329,6 @@ Item {
 
                     ReferenceText {
                         Layout.fillWidth: true
-                        controller: view.controller
                         source: row.modelData.body || ""
                         font.pixelSize: 14
                         font.weight: row.modelData.isQuestion ? Font.DemiBold : Font.Normal
@@ -352,7 +351,6 @@ Item {
                             }
                             ReferenceText {
                                 Layout.fillWidth: true
-                                controller: view.controller
                                 source: modelData.body
                                 font.pixelSize: 13
                                 baseColor: Theme.textMuted

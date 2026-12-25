@@ -71,16 +71,16 @@ Item {
             }
             CapsLabel {
                 anchors.verticalCenter: parent.verticalCenter
-                text: card.missing ? "File not found" : (card.kindNames[card.kind] || card.kind)
+                content: card.missing ? "File not found" : (card.kindNames[card.kind] || card.kind)
                 color: card.missing ? Theme.danger : Theme.textMuted
             }
         }
 
-        Text {
+        ContentText {
             x: 12
             y: 40
             width: lifted.width - 24
-            text: card.title
+            content: card.title
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight

@@ -36,9 +36,9 @@ MenuItem {
                 sourceSize: Qt.size(Theme.iconSize, Theme.iconSize)
                 color: control.active ? control.tint : Theme.textMuted
             }
-            Text {
+            ContentText {
                 anchors.verticalCenter: parent.verticalCenter
-                text: control.text
+                content: control.text
                 font.pixelSize: 13
                 color: Theme.text
             }

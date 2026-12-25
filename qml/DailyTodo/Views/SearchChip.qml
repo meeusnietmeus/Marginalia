@@ -24,21 +24,21 @@ Item {
         color: chip.on ? Qt.alpha(Theme.ringDone, 0.20) : hover.hovered ? Qt.alpha(Theme.text, 0.08) : "transparent"
         border.color: chip.on ? Qt.alpha(Theme.ringDone, 0.55) : chip.outlined ? Theme.hairlineStrong : "transparent"
     }
-    Text {
+    ContentText {
         id: label
         x: 11
         anchors.verticalCenter: parent.verticalCenter
-        text: chip.text
+        content: chip.text
         font.pixelSize: 12
         color: chip.on ? Theme.text : Theme.textMuted
     }
-    Text {
+    ContentText {
         id: number
         visible: chip.count >= 0
         anchors.left: label.right
         anchors.leftMargin: 6
         anchors.baseline: label.baseline
-        text: chip.count > 9999 ? "9999+" : chip.count
+        content: chip.count > 9999 ? "9999+" : chip.count
         font.pixelSize: 11
         color: chip.on ? Theme.textMuted : Theme.textFaint
     }

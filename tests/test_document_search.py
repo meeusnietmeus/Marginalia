@@ -10,6 +10,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
+from dailytodo.core.markdown import mark
 from dailytodo.core.document_matches import (
     around, clean_with_places, find, fold_letters, merge_lines, pattern,
 )
@@ -87,7 +88,7 @@ class DocumentSearchTest(Folder):
         return search
 
     def find(self, search, text, whole=False, page=0):
-        search.run(text, whole, page, "red")
+        search.run(text, whole, page)
         self.assertTrue(until(lambda: not search.searching))
         return [search.matches.place(i) for i in range(search.count)]
 
@@ -189,7 +190,7 @@ class DocumentSearchTest(Folder):
         model = search.matches
         roles = {bytes(name).decode(): role for role, name in model.roleNames().items()}
         self.assertEqual(model.data(model.index(0), roles["page"]), 5)
-        self.assertEqual(model.data(model.index(0), roles["line"]), 'One <b><font color="red">last</font></b> dopamine')
+        self.assertEqual(model.data(model.index(0), roles["line"]), mark("One last dopamine", [(4, 8)]))
 
     def test_closing_ends_the_thread_and_it_can_be_opened_again(self):
         search = self.start()

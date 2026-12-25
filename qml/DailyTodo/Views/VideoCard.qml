@@ -92,7 +92,7 @@ Surface {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 14
-                text: card.thumbnailError !== "" ? card.thumbnailError : "Loading the preview..."
+                content: card.thumbnailError !== "" ? card.thumbnailError : "Loading the preview..."
                 color: Theme.textFaint
             }
 
@@ -155,12 +155,12 @@ Surface {
         }
 
         // ---- what it is ----
-        Text {
+        ContentText {
             Layout.fillWidth: true
             Layout.topMargin: 14
             Layout.leftMargin: 8
             Layout.rightMargin: 8
-            text: card.title
+            content: card.title
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight

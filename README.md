@@ -52,6 +52,7 @@ dailytodo/
                              and links go (the data is prepared on a worker thread, see
                              core/resource_graph.py)
     document_search.py       Ctrl+F in a PDF, on a thread of its own as well
+    formula_pictures.py      hands the pictures of formulas to labels
     workspace_search.py      state of the search overlay; the searching happens on a thread of its own
 qml/
   Main.qml                   window shell: fixed pages, resource tabs, toasts
@@ -215,6 +216,13 @@ brings the running window to the front instead of opening a second one.
   resource's right-click menu and its edit / delete dialogs: one instance in `Main.qml`, handed
   to the library, "Jump back in" and the resource tabs), `NumberField` and `LazyPage` (a page that
   unloads itself 5 minutes after it was left: Resource graph and Open questions).
+- **Text:** everything that can hold something a person wrote goes through the same layers, in this
+  order: references and links, then code and `$formulas$` (taken out whole, so a `*` in one means
+  nothing), then bullets, headings, bold and italic, then what a search marked, then the screen. They
+  are described in `Controls/TextLayers.qml`; `core/references.py` and `core/markdown.py` do the work.
+  Use `ContentText { content: ... }` for any label and `ReferenceText` for text with links to click; a bare
+  `Text` is only for fixed words (a test checks this). New markup is a layer there, and then works
+  everywhere. Text out of a document is `literal`: only its search marks are drawn.
 - **Holiday look:** a seasonal layer over all of this, switched in Global settings > Appearance: its
   colours are in `Style/Holiday.qml` (`Theme` takes them while it is on), its lights, trees and snow
   in `Views/HolidayDecor.qml`. It came in one commit, so reverting that commit removes it.

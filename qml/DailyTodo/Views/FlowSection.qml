@@ -79,13 +79,12 @@ Item {
                                      centroid.scenePosition)
             }
         }
-        Text {
+        ContentText {
             visible: !section.editing
             x: 18
             y: 11 * section.textScale
             width: parent.width - 36
-            text: section.title
-            textFormat: Text.PlainText
+            content: section.title
             elide: Text.ElideRight
             font.family: Theme.serifFont
             font.pixelSize: 16 * section.textScale

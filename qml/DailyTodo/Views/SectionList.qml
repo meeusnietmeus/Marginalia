@@ -69,7 +69,7 @@ ColumnLayout {
             width: list.width - 8
             topPadding: 6
             wrapMode: Text.Wrap
-            text: section.emptyText
+            content: section.emptyText
             color: Theme.textFaint
         }
     }

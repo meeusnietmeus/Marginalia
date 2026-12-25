@@ -110,16 +110,19 @@ Item {
                         radius: 3.5
                         color: chip.tint
                     }
-                    Text {
+                    Row {
                         anchors.verticalCenter: parent.verticalCenter
-                        // a sub-tag: its tag above it, faint, in front
-                        text: chip.depth > 0
-                              ? "<font color=\"" + Theme.textFaint + "\">"
-                                + chip.path.slice(0, chip.path.length - chip.name.length) + "</font>" + chip.name
-                              : chip.name
-                        textFormat: Text.StyledText
-                        font.pixelSize: 12
-                        color: Theme.text
+                        ContentText {            // a sub-tag: the tag above it, faint, in front
+                            visible: chip.depth > 0
+                            content: chip.depth > 0 ? chip.path.slice(0, chip.path.length - chip.name.length) : ""
+                            font.pixelSize: 12
+                            color: Theme.textFaint
+                        }
+                        ContentText {
+                            content: chip.name
+                            font.pixelSize: 12
+                            color: Theme.text
+                        }
                     }
                     AppButton {
                         anchors.verticalCenter: parent.verticalCenter
@@ -182,11 +185,11 @@ Item {
                     }
                 }
             }
-            Text {
+            ContentText {
                 visible: input.text === ""
                 anchors.fill: input
                 verticalAlignment: Text.AlignVCenter
-                text: picker.selected.length === 0 ? "Add tags..." : "Add another..."
+                content: picker.selected.length === 0 ? "Add tags..." : "Add another..."
                 font.pixelSize: 13
                 color: Theme.textFaint
             }
@@ -258,13 +261,13 @@ Item {
                     sourceSize: Qt.size(14, 14)
                     color: Theme.accentHover
                 }
-                Text {
+                ContentText {
                     anchors.left: swatch.right
                     anchors.leftMargin: 9
                     anchors.right: check.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    text: row.modelData.create ? "Create tag “" + row.modelData.name + "”"
+                    content: row.modelData.create ? "Create tag “" + row.modelData.name + "”"
                         : row.filtering ? row.modelData.path : row.modelData.name
                     elide: Text.ElideLeft
                     font.pixelSize: 13

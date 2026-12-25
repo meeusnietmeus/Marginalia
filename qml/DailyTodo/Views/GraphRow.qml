@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.impl  // IconImage
 import DailyTodo.Style
+import DailyTodo.Controls
 
 // One line of a card on the resource graph: a sub-tag (it folds), a resource, or "12 more"; or, on top of a
 // further column of a long card, the path of the tag that goes on there. Lines on the left show which
@@ -151,14 +152,13 @@ Item {
                     Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                 }
             }
-            Text {
+            ContentText {
                 anchors.left: row.type === "path" ? parent.left : mark.right
                 anchors.leftMargin: row.type === "path" ? 14 : 9
                 anchors.right: sortButton.visible ? sortButton.left : marks.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.name
-                textFormat: Text.PlainText
+                content: row.name
                 elide: row.type === "path" ? Text.ElideLeft : Text.ElideRight
                 font.pixelSize: row.type === "more" || row.type === "path" ? 12 : 13
                 font.italic: row.type === "path"
@@ -203,10 +203,10 @@ Item {
                     status: row.type === "resource" ? row.status : "unopened"
                     size: 12
                 }
-                Text {
+                ContentText {
                     visible: row.type === "tag"
                     anchors.verticalCenter: parent.verticalCenter
-                    text: row.type === "tag" ? row.page.countText(row.count, row.byStatus) : ""
+                    content: row.type === "tag" ? row.page.countText(row.count, row.byStatus) : ""
                     font.pixelSize: 11
                     color: Theme.textFaint
                 }
@@ -230,9 +230,9 @@ Item {
                             source: Theme.iconLink
                             color: Theme.textMuted
                         }
-                        Text {
+                        ContentText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: row.count
+                            content: row.count
                             font.pixelSize: 11
                             color: Theme.text
                         }

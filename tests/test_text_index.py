@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PySide6.QtGui import QGuiApplication
 
+from dailytodo.core.markdown import mark
 from dailytodo.core.text_match import parse_query
 from dailytodo.storage import SqliteTodoRepository
 from dailytodo.storage.text_index import TextIndex, clean_text
@@ -123,7 +124,7 @@ class SearchControllerTest(Folder):
         return next(r.id for r in self.repo.list_resources(self.ctl.currentWorkspaceId) if r.name == name)
 
     def find(self, text, name="all", media="", whole=False):
-        self.search.run(text, name, media, whole, "red")
+        self.search.run(text, name, media, whole)
         asked = self.search._request
         self.assertTrue(until(lambda: self.search._latest and self.search._latest.request.number == asked.number))
         return self.search.results.rows
@@ -133,7 +134,7 @@ class SearchControllerTest(Folder):
         self.repo.add_note(here, 3, "needle in a haystack")
         self.search.opened()
         self.assertEqual([(r.kind, r.resource, r.place) for r in self.find("needle")], [("note", "Alpha", "Page 3")])
-        self.assertIn('<font color="red">needle</font>', self.search.results.rows[0].text)
+        self.assertIn(mark("needle", [(0, 6)]), self.search.results.rows[0].text)
         self.repo.add_note(here, 4, "another needle")
         self.search.opened()
         self.assertEqual(len(self.find("needle")), 2)

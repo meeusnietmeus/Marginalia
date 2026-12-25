@@ -138,11 +138,11 @@ Item {
                         sourceSize: Qt.size(16, 16)
                         color: row.current ? Theme.text : Theme.textMuted
                     }
-                    Text {
+                    ContentText {
                         x: 44
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - x - caption.width - 24
-                        text: row.modelData.title
+                        content: row.modelData.title
                         elide: Text.ElideRight
                         font.pixelSize: 13
                         font.weight: row.current ? Font.DemiBold : Font.Normal
@@ -153,7 +153,7 @@ Item {
                         anchors.right: parent.right
                         anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        text: row.modelData.caption || ""
+                        content: row.modelData.caption || ""
                         color: Theme.textFaint
                     }
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
