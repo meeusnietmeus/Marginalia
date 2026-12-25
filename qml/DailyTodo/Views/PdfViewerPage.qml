@@ -240,6 +240,7 @@ Item {
         if (reading && Window.window) setReading(false)
         saveProgress()
         if (session) session.dispose()
+        if (finder) finder.dispose()
     }
 
     // "Continue where you left off": the page this PDF was closed on is stored in the client-side
@@ -489,117 +490,76 @@ Item {
     }
 
     // ------------------------------------------------------------------ search (Ctrl+F)
-    // Looks through the whole document. Every match is marked on its page, the current one is
-    // outlined; Enter / Shift+Enter (or the arrows) go to the next / previous match, Esc closes.
+    // Looks through the whole document (dailytodo/ui/document_search.py, off this thread), beginning
+    // at the page that is showing. Every match is marked on its page and along the scroll bar, the
+    // current one is outlined; see PdfSearchBar.qml for the keys.
     property bool searchOpen: false
-    property string searchText: ""
-    property var currentMatchRects: []              // where the current match is, on its page
-    property int searchCount: 0                      // matches (the model's count does not notify)
-    // "Whole word": the model only finds text, so the matches that sit inside a longer word are left
-    // out here. `okRows` are the model rows that count, `okOnPage` says per page (0-based) and
-    // index on the page whether a match counts. Both are worked out a moment after the model settles.
-    property bool wholeWord: false
-    property var okRows: []
-    property var okOnPage: ({})
-    readonly property int currentMatchNumber: !wholeWord ? searchModel.currentResult + 1
-                                                         : okRows.indexOf(searchModel.currentResult) + 1
-
-    PdfSearchModel {
-        id: searchModel
-        document: view.hasDocument ? doc : null
-        searchString: view.searchOpen ? view.searchText : ""
-        onCurrentResultChanged: { view.showSearchResult(); searchTick.restart() }
-        // a new search starts at its first match
-        onSearchStringChanged: if (searchString !== "") currentResult = 0
-        onRowsInserted: { view.searchCount = view.wholeWord ? view.okRows.length : rowCount(); searchTick.restart() }
-        onRowsRemoved: { view.searchCount = view.wholeWord ? view.okRows.length : rowCount(); searchTick.restart() }
-        onModelReset: { view.searchCount = view.wholeWord ? view.okRows.length : rowCount(); searchTick.restart() }
-    }
-    // One invisible item per match, only to read what stands before and after it.
-    Repeater {
-        id: searchRows
-        model: view.searchOpen && view.wholeWord ? searchModel : null
-        Item {
-            required property int page
-            required property int indexOnPage
-            required property string contextBefore
-            required property string contextAfter
-            // a letter (any script that has cases), a digit or an underscore is part of a word
-            function isWordChar(c) { return c !== "" && (c.toLowerCase() !== c.toUpperCase() || /[0-9_]/.test(c)) }
-            readonly property bool whole: !isWordChar(contextBefore.slice(-1)) && !isWordChar(contextAfter.charAt(0))
-        }
-    }
-    function updateWholeWord() {
-        const rows = []
-        const perPage = {}
-        if (wholeWord) {
-            for (let i = 0; i < searchRows.count; i++) {
-                const item = searchRows.itemAt(i)
-                if (!item) continue
-                if (item.whole) rows.push(i)
-                if (perPage[item.page] === undefined) perPage[item.page] = []
-                perPage[item.page][item.indexOnPage] = item.whole
-            }
-        }
-        okRows = rows
-        okOnPage = perPage
-        if (!wholeWord) return
-        searchCount = rows.length
-        // the current match must be one that counts (also at the start of a new search)
-        if (rows.length > 0 && rows.indexOf(searchModel.currentResult) < 0) {
-            const next = rows.find(r => r >= searchModel.currentResult)
-            searchModel.currentResult = next !== undefined ? next : rows[0]
-        }
-    }
-    onWholeWordChanged: {
-        if (!wholeWord) searchCount = searchModel.rowCount()
-        searchTick.restart()
-    }
-    // The pages ask the model where the matches are a moment after it has settled (it finds them
-    // page by page, and the outlines of a page are only there after its rows are).
-    property int searchRevision: 0
-    Timer {
-        id: searchTick
-        interval: 120
-        onTriggered: {
-            view.updateWholeWord()
-            view.currentMatchRects = view.searchCount > 0 ? view.rectsOf(searchModel.currentResultBoundingPolygons) : []
-            view.searchRevision++
-        }
-    }
+    property var finder: null                        // made when the search is first opened
+    property var currentMatchBoxes: []               // where the current match is, on its page
+    property bool goToMatch: false                   // ... and it still has to be brought into view
+    property real searchLeftAt: NaN                  // where the last jump to a match left the page
 
     function openSearch() {
         if (!hasDocument) return
-        searchOpen = true
-        Qt.callLater(function () {
-            searchField.forceActiveFocus()
-            searchField.selectAll()
-        })
+        if (!finder) finder = controller.createDocumentSearch(uri)
+        if (!searchOpen) {
+            finder.open(currentPage)
+            searchLeftAt = scroller.contentY
+            searchOpen = true
+            runSearch()                              // (what was typed the last time)
+        }
+        Qt.callLater(searchBar.focusField)
     }
     function closeSearch() {
         searchOpen = false
+        if (finder) finder.close()
         view.forceActiveFocus()
     }
-    function searchNext(step) {
-        const n = view.searchCount
-        if (n === 0) return
-        if (wholeWord) {
-            const at = okRows.indexOf(searchModel.currentResult)
-            const from = at >= 0 ? at : (step > 0 ? -1 : 0)
-            searchModel.currentResult = okRows[(from + step + n) % n]
-        } else {
-            searchModel.currentResult = (searchModel.currentResult + step + n) % n
+    function runSearch() {
+        if (!searchOpen) return
+        // Scrolled since the last jump: search on from here. Otherwise typing on starts from the
+        // same place every time, so it doesn't wander off with every letter.
+        const page = scroller.contentY === searchLeftAt ? 0 : currentPage
+        typing.restart()
+        finder.run(searchBar.text, searchBar.wholeWord, page, Theme.warning)
+    }
+    function stepMatch(by) {
+        typing.stop()
+        if (finder) finder.step(by)
+    }
+    // The page only jumps once typing pauses: every letter can lead somewhere else.
+    Timer { id: typing; interval: 140; onTriggered: view.showMatch() }
+    function showMatch() {
+        currentMatchBoxes = finder.currentBoxes()
+        if (typing.running || !goToMatch || finder.currentPage < 1) return
+        if (textLayout) {                            // just the text: the page is as close as it gets
+            goToMatch = false
+            goToPage(finder.currentPage)
+        } else if (currentMatchBoxes.length > 0) {
+            goToMatch = false
+            const box = currentMatchBoxes[0]
+            if (!pointInView(finder.currentPage - 1, box[0], box[1]))
+                scrollToPoint(finder.currentPage - 1, box[0], box[1], searchBar.y + searchBar.covers + 40)
         }
-        showSearchResult()
+        searchLeftAt = scroller.contentY
     }
-    // Scroll so that the current match is in view (a third of the way down the viewport).
-    function showSearchResult() {
-        if (!searchOpen || searchCount === 0) return
-        const link = searchModel.currentResultLink
-        scrollToPoint(link.page, link.location.x, link.location.y)
+    Connections {
+        target: view.finder
+        function onCurrentChanged() { view.goToMatch = true; view.showMatch() }
+        function onMarksReady(page) { if (page === view.finder.currentPage) view.showMatch() }
     }
-    // Scroll so that a point of a page (0-based; in PDF points) is a third of the way down.
-    function scrollToPoint(index, px, py) {
+    // Whether a point of a page is well in view: not at the edges, not under the search bar or its list.
+    function pointInView(index, px, py) {
+        const item = pages.itemAtIndex(index)
+        if (!item) return false
+        const scale = (pages.contentWidth - 2 * pageMargin) / doc.pagePointSize(index).width
+        const x = pageMargin + px * scale - pages.contentX
+        const y = item.y + pageGap / 2 + py * scale - pages.contentY
+        return y > searchBar.y + searchBar.covers + 10 && y < pages.height * 0.85 && x > 0 && x < pages.width - 40
+    }
+    // Scroll so that a point of a page (0-based; in PDF points) is a third of the way down, or as far
+    // down as `below`.
+    function scrollToPoint(index, px, py, below) {
         if (!hasDocument || textLayout) return       // (just the text: there is no such point)
         pages.positionViewAtIndex(index, ListView.Beginning)
         const item = pages.itemAtIndex(index)
@@ -608,7 +568,7 @@ Item {
         const scale = (pages.contentWidth - 2 * pageMargin) / points.width
         const y = item.y + pageGap / 2 + py * scale
         const maxY = pages.originY + Math.max(0, pages.contentHeight - pages.height)
-        pages.contentY = Math.max(pages.originY, Math.min(maxY, y - pages.height * 0.3))
+        pages.contentY = Math.max(pages.originY, Math.min(maxY, y - Math.max(below || 0, pages.height * 0.3)))
         if (zoom > 1) {
             const x = pageMargin + px * scale
             pages.contentX = Math.max(pages.originX, Math.min(pages.originX + pages.contentWidth - pages.width,
@@ -625,12 +585,12 @@ Item {
     Shortcut {
         sequence: "F3"
         enabled: view.visible && view.searchOpen
-        onActivated: view.searchNext(1)
+        onActivated: view.stepMatch(1)
     }
     Shortcut {
         sequence: "Shift+F3"
         enabled: view.visible && view.searchOpen
-        onActivated: view.searchNext(-1)
+        onActivated: view.stepMatch(-1)
     }
 
     // ------------------------------------------------ list entries (shared by local and global)
@@ -1828,58 +1788,43 @@ Item {
                     }
                 }
 
-                // The search matches: every one marked, the current one outlined and stronger.
-                // (Measured as plain rectangles by Python, like the highlights.) Drawn over the
-                // page like the highlights, and above them.
+                // The search matches: every one marked (as one shape, there can be hundreds), the
+                // current one outlined and stronger. Over the page like the highlights, above them.
                 Item {
                     id: matchLayer
                     parent: paper
                     anchors.fill: parent
                     z: 2
-                    property var rects: []
-                    function refresh() {
-                        if (!view.searchOpen || view.searchCount === 0) { rects = []; return }
-                        let polygons = searchModel.boundingPolygonsOnPage(pageItem.index)
-                        const ok = view.wholeWord ? view.okOnPage[pageItem.index] : undefined
-                        // (one polygon per match; if they don't line up, show them all)
-                        if (ok !== undefined && ok.length === polygons.length)
-                            polygons = polygons.filter((p, i) => ok[i])
-                        rects = view.rectsOf(polygons)
-                    }
+                    visible: view.searchOpen
+                    property string marks: ""
+                    function refresh() { marks = view.finder ? view.finder.marksOn(pageItem.index + 1) : "" }
                     Connections {
-                        target: searchModel
-                        function onCurrentPageBoundingPolygonsChanged() { matchLayer.refresh() }
-                        function onSearchStringChanged() { matchLayer.refresh() }
-                    }
-                    Connections {
-                        target: view
-                        function onSearchOpenChanged() { matchLayer.refresh() }
-                        function onSearchCountChanged() { matchLayer.refresh() }
-                        function onSearchRevisionChanged() { matchLayer.refresh() }
+                        target: view.finder
+                        function onMarksReady(page) { if (page === 0 || page === pageItem.index + 1) matchLayer.refresh() }
+                        function onChanged() { if (matchLayer.marks === "") matchLayer.refresh() }
                     }
                     Component.onCompleted: refresh()
 
-                    Repeater {
-                        model: matchLayer.rects
-                        Rectangle {
-                            required property var modelData
-                            x: modelData[0] * selectionLayer.pageScale
-                            y: modelData[1] * selectionLayer.pageScale
-                            width: modelData[2] * selectionLayer.pageScale
-                            height: modelData[3] * selectionLayer.pageScale
-                            radius: 2
-                            color: Qt.alpha("#ffd23f", 0.42)
+                    Shape {
+                        anchors.fill: parent
+                        visible: matchLayer.marks !== ""
+                        ShapePath {
+                            strokeWidth: -1
+                            fillColor: Qt.alpha("#ffd23f", 0.42)
+                            fillRule: ShapePath.WindingFill
+                            scale: Qt.size(selectionLayer.pageScale, selectionLayer.pageScale)
+                            PathSvg { path: matchLayer.marks }
                         }
                     }
                     Repeater {                               // the current match
-                        model: view.searchOpen && searchModel.currentPage === pageItem.index
-                               ? view.currentMatchRects : []
+                        model: view.searchOpen && view.finder && view.finder.currentPage === pageItem.index + 1
+                               ? view.currentMatchBoxes : []
                         Rectangle {
                             required property var modelData
-                            x: modelData[0] * selectionLayer.pageScale - 2
-                            y: modelData[1] * selectionLayer.pageScale - 2
-                            width: modelData[2] * selectionLayer.pageScale + 4
-                            height: modelData[3] * selectionLayer.pageScale + 4
+                            x: modelData[0] * selectionLayer.pageScale - 3
+                            y: modelData[1] * selectionLayer.pageScale - 3
+                            width: modelData[2] * selectionLayer.pageScale + 6
+                            height: modelData[3] * selectionLayer.pageScale + 6
                             radius: 3
                             color: Qt.alpha("#ff9a1f", 0.32)
                             border.width: 2
@@ -2424,6 +2369,7 @@ Item {
     Item {
         id: haze
         visible: view.reading && view.readingHaze && view.hasDocument && view.activeSelection === null
+                 && !view.searchOpen             // (it would lie over what was found)
         z: 7
         anchors.fill: parent
         property real pointerY: view.height * 0.35
@@ -2497,82 +2443,39 @@ Item {
     }
 
     // ------------------------------------------------------------ search bar (Ctrl+F)
-    Item {
+    PdfSearchBar {
         id: searchBar
         visible: view.searchOpen
         z: 11
-        width: Math.min(480, view.centerWidth - 24)
-        height: 46
+        width: Math.min(560, view.centerWidth - 40)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 12
+        listRoom: view.height * 0.45                 // (the match itself has to fit under it)
+        finder: view.finder
+        onAsked: view.runSearch()
+        onStepped: (by) => view.stepMatch(by)
+        onClosed: view.closeSearch()
+    }
 
-        InputBlocker {}
-        Surface {
-            anchors.fill: parent
-            elevation: 2
-            radius: height / 2
-        }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 8
-            spacing: 6
-
-            IconImage {
-                source: Theme.iconSearch
-                sourceSize: Qt.size(16, 16)
-                color: Theme.textMuted
-            }
-            AppTextField {
-                id: searchField
-                Layout.fillWidth: true
-                implicitHeight: 30
-                placeholderText: "Search the whole document"
-                onTextChanged: view.searchText = text
-                Keys.onPressed: (event) => {
-                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        view.searchNext((event.modifiers & Qt.ShiftModifier) ? -1 : 1)
-                        event.accepted = true
-                    } else if (event.key === Qt.Key_Escape) {
-                        view.closeSearch()
-                        event.accepted = true
-                    }
-                }
-            }
-            AppButton {
-                id: wholeWordButton
-                compact: true
-                text: "Whole word"
-                font.pixelSize: 12
-                active: view.wholeWord
-                onClicked: { view.wholeWord = !view.wholeWord; searchField.forceActiveFocus() }
-                AppToolTip { text: "Only match whole words"; shown: wholeWordButton.hovered }
-            }
-            // "3 / 17" (the first match is the current one), or that there is none
-            CapsLabel {
-                text: view.searchText === "" ? ""
-                      : view.searchCount === 0 ? "No results"
-                      : view.currentMatchNumber + " / " + view.searchCount
-                color: view.searchText !== "" && view.searchCount === 0 ? Theme.danger : Theme.textMuted
-            }
-            IconButton {
-                compact: true
-                iconSource: Theme.iconChevronUp
-                enabled: view.searchCount > 0
-                onClicked: { view.searchNext(-1); searchField.forceActiveFocus() }
-            }
-            IconButton {
-                compact: true
-                iconSource: Theme.iconChevronDown
-                enabled: view.searchCount > 0
-                onClicked: { view.searchNext(1); searchField.forceActiveFocus() }
-            }
-            IconButton {
-                compact: true
-                iconSource: Theme.iconClose
-                fallbackText: "×"
-                onClicked: view.closeSearch()
+    // Where in the document the matches are, along the scroll bar.
+    Item {
+        visible: view.searchOpen && !view.textLayout && doc.pageCount > 1
+        z: 7
+        x: pages.x + pages.width - 11
+        y: pages.y
+        width: 9
+        height: pages.height
+        Repeater {
+            id: matchTicks
+            model: view.searchOpen && view.finder ? view.finder.ticks : []
+            Rectangle {
+                required property real modelData
+                y: modelData * (parent.height - 3)
+                width: 9
+                height: 2
+                radius: 1
+                color: Qt.alpha(Theme.warning, matchTicks.count > 120 ? 0.3 : 0.75)   // (nearly everywhere)
             }
         }
     }

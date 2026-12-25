@@ -51,6 +51,7 @@ PdfViewerPage 1.0 PdfViewerPage.qml
 UnifiedNotesPage 1.0 UnifiedNotesPage.qml
 StatusDot 1.0 StatusDot.qml
 SearchOverlay 1.0 SearchOverlay.qml
+PdfSearchBar 1.0 PdfSearchBar.qml
 SearchChip 1.0 SearchChip.qml
 SearchResult 1.0 SearchResult.qml
 StatusMenuItem 1.0 StatusMenuItem.qml

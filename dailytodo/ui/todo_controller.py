@@ -102,6 +102,7 @@ from .backlog_list_model import BacklogListModel, BacklogTodo
 from .day_list_model import DayListModel
 from .notes_session import NotesSession
 from .resource_graph import ResourceGraphModel
+from .document_search import DocumentSearch
 from .open_questions import OpenQuestions
 from .resource_list_model import ResourceListModel
 from .tag_list_model import TagListModel
@@ -241,6 +242,7 @@ class TodoController(QObject):
             parent=self,
         )
         self._resource_graph.error.connect(self.notify)
+        self._text_index = text_index
         self._search = WorkspaceSearch(
             self._search_snapshot, self.openResourceAtPage, self.tagRequested.emit, text_index, parent=self)
         self._search.error.connect(self.notify)
@@ -1261,6 +1263,11 @@ class TodoController(QObject):
         )
         session.error.connect(self.notify)
         return session
+
+    @Slot(str, result=QObject)
+    def createDocumentSearch(self, path: str) -> DocumentSearch:
+        """Ctrl+F of one open PDF. The caller (its tab) calls ``dispose()`` when done."""
+        return DocumentSearch(path, self._text_index, parent=self)
 
     def _to_storage(self, text: str) -> str:
         return to_storage_text(text, self._resolve_reference)
