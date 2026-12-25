@@ -160,7 +160,7 @@ Item {
                                 "Drag a section's title", "move it with its nodes",
                                 "Ctrl+G", "section around the selected nodes",
                                 "Drag on the grid, Ctrl+click", "select several",
-                                "Right-drag or middle-drag  ·  scroll", "move around  ·  zoom",
+                                "Right-, middle- or Shift+drag  ·  scroll", "move around  ·  zoom",
                                 "Right-click", "everything else",
                                 "Ctrl+D  ·  Del", "duplicate  ·  delete"]
                         Text {
