@@ -156,6 +156,15 @@ class TextIndex:
                     self._conn.execute("DELETE FROM docs WHERE id = ?", row)
 
     # ------------------------------------------------------------- reading
+    def pages(self, path: str, stamp: tuple[float, int]) -> dict[int, str] | None:
+        """The text of every page of a document that has any; None when it wasn't read (in this version)."""
+        row = self._conn.execute("SELECT id FROM docs WHERE path = ? AND mtime = ? AND size = ? AND done = 1",
+                                 (path, *stamp)).fetchone()
+        if row is None:
+            return None
+        return {page: zlib.decompress(text).decode("utf-8") for page, text in
+                self._conn.execute("SELECT page, text FROM pages WHERE doc_id = ?", row)}
+
     def _vocabulary(self) -> Vocabulary:
         # (data_version changes when another connection wrote, total_changes when this one did)
         version = hash((self._conn.execute("PRAGMA data_version").fetchone()[0], self._conn.total_changes))

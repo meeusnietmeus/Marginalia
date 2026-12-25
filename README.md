@@ -34,7 +34,8 @@ dailytodo/
                              references (@{..} / !{..}), notes, open questions, video timestamps and
                              timeline, presentations (reading notes/comments), resource graph layout,
                              flowchart files (JSON Canvas), Markdown export, searching
-                             (text_match.py: words, typos, snippets; search_index.py: ranking, filters)
+                             (text_match.py: words, typos, snippets; search_index.py: ranking, filters;
+                             document_matches.py: Ctrl+F in one document)
   storage/                   persistence, no Qt
     base.py                  TodoRepository contract, BackupCapable, RepositoryError
     sqlite_repository.py     SQLite implementation (the central data)
@@ -50,6 +51,7 @@ dailytodo/
     resource_graph.py       state of the "Resource graph" page: what is folded, and where the cards, rows
                              and links go (the data is prepared on a worker thread, see
                              core/resource_graph.py)
+    document_search.py       Ctrl+F in a PDF, on a thread of its own as well
     workspace_search.py      state of the search overlay; the searching happens on a thread of its own
 qml/
   Main.qml                   window shell: fixed pages, resource tabs, toasts
@@ -95,6 +97,16 @@ The text of PDFs, presentations (once PowerPoint has made their PDF) and flowcha
 background by a helper process and kept in `todos.search.db`, next to the database: about 3 kB per page.
 It is not backed up and can be deleted at any time; it is then made again. Scanned pages have no text to
 find, and speaker notes and Word files are not searched.
+
+### In one PDF (Ctrl+F)
+
+Ctrl+F in the tab of a PDF or presentation finds exactly what you type (capitals, accents and line ends
+don't matter), from the page you are on. Enter / Down / F3 go to the next match, Shift+Enter / Up /
+Shift+F3 to the previous one, Alt+F only matches full words, and Alt+L or a click on "3 / 17" lists all
+matches with the words around them. Marks along the scroll bar show where in the document they are.
+
+`document_search.py` uses the text in `todos.search.db` when that is up to date, and reads the pages itself
+otherwise. Where a match stands on its page is only worked out for the pages on screen.
 
 ## Presentations (PowerPoint)
 
