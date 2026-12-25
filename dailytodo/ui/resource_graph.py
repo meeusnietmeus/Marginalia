@@ -6,7 +6,8 @@ in order on a worker thread. The page shows a loading indicator only when that t
 ``delay_ms``. Placing it is quick, so folding a tag does that right away; the cards and rows are
 models that only report what changed, so the page keeps (and glides) everything that stays.
 
-What is folded is kept here, not on the page, which is unloaded some time after it was left.
+What is folded is kept here, not on the page, which is unloaded some time after it was left. How the
+tags are sorted is remembered per workspace (``load_sorts`` and ``save_sorts``).
 """
 from __future__ import annotations
 
@@ -44,14 +45,16 @@ LOADING_DELAY_MS = 150
 
 class CardModel(KeyedListModel[BoardCard]):
     ROLES = {"tag": "tag", "key": "key", "name": "name", "tint": "color", "count": "count", "open": "open",
-             "byStatus": "by_status", "cardX": "x", "cardY": "y", "cardWidth": "width", "cardHeight": "height"}
+             "byStatus": "by_status", "cardX": "x", "cardY": "y", "cardWidth": "width", "cardHeight": "height",
+             "order": "order"}
     KEY = "key"
 
 
 class RowModel(KeyedListModel[BoardRow]):
     ROLES = {"key": "key", "type": "type", "rowId": "id", "indent": "indent", "rowX": "x", "rowY": "y",
              "name": "name", "tint": "color", "count": "count", "open": "open", "kind": "kind",
-             "missing": "missing", "status": "status", "others": "others", "tags": "tags", "byStatus": "by_status"}
+             "missing": "missing", "status": "status", "others": "others", "tags": "tags", "byStatus": "by_status",
+             "order": "order", "nested": "nested", "last": "last"}
     KEY = "key"
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
@@ -75,6 +78,8 @@ class ResourceGraphModel(QObject):
         parent: QObject | None = None,
         delay_ms: int = LOADING_DELAY_MS,
         compute: Callable[..., ResourceGraph] = build_graph,
+        load_sorts: Callable[[], str] = lambda: "",  # the tags sorted by name: "3,8,-1"
+        save_sorts: Callable[[str], None] = lambda sorts: None,
     ):
         super().__init__(parent)
         self._repo = repo
@@ -82,6 +87,9 @@ class ResourceGraphModel(QObject):
         self._resource_cards = cards
         self._tags = tags
         self._compute = compute
+        self._load_sorts = load_sorts
+        self._save_sorts = save_sorts
+        self._sorts_of: WorkspaceId | None = None  # the workspace whose sorting is loaded
         self._graph: ResourceGraph | None = None
         self._folding = Folding()
         self._columns: list[list[int]] = []
@@ -147,6 +155,11 @@ class ResourceGraphModel(QObject):
     def bands(self) -> list:
         """The links per pair of cards, to draw instead of ``links`` when there are too many."""
         return [asdict(link) for link in self._board.bands]
+
+    @Property("QVariantList", notify=laidOut)
+    def belongs(self) -> list:
+        """From flowcharts to their documents, where the one isn't listed under the other."""
+        return [asdict(link) for link in self._board.belongs]
 
     @Property(str, notify=laidOut)
     def ports(self) -> str:
@@ -236,12 +249,20 @@ class ResourceGraphModel(QObject):
             self._folding.full.add(tag)
         self._place()
 
+    @Slot(int)
+    def cycleSort(self, tag: int) -> None:
+        """Sort a tag's own resources the other way: by date added (newest first) or by name."""
+        if self._graph:
+            self._folding.by_name ^= {tag}
+            self._save_sorts(",".join(map(str, sorted(self._folding.by_name))))
+            self._place()
+
     @Slot(bool)
     def setAllOpen(self, open_: bool) -> None:
         """Unfold every tag, or fold them all, cards included; the cards are arranged anew for it."""
         if not self._graph:
             return
-        self._folding = Folding(dict.fromkeys(self._graph.held, True) if open_ else {})
+        self._folding = Folding(dict.fromkeys(self._graph.held, True) if open_ else {}, by_name=self._folding.by_name)
         self._columns = arrange(self._graph, self._folding)
         self._place()
 
@@ -287,6 +308,10 @@ class ResourceGraphModel(QObject):
         except RepositoryError as exc:
             self.error.emit(f"Couldn't load the links: {exc}")
             return
+        if self._sorts_of != self._workspace_id():
+            self._sorts_of = self._workspace_id()
+            known = self._load_sorts().split(",")
+            self._folding.by_name = {int(t) for t in known if t.removeprefix("-").isdecimal()}
         tags = self._tags()
         names = {t.id: t.name for t in tags}
         graph_tags = tuple(GraphTag(t.id, t.name, t.parent_id, t.color) for t in tags)
@@ -296,7 +321,8 @@ class ResourceGraphModel(QObject):
             every = {names[t] for t in with_ancestors(tags, c.tag_ids) if t in names}
             resources.append(
                 GraphResource(c.id, c.name, c.kind, c.missing,
-                              tuple(sorted(every, key=str.casefold)), tuple(c.tag_ids), c.status)
+                              tuple(sorted(every, key=str.casefold)), tuple(c.tag_ids), c.status,
+                              c.created_at.timestamp(), c.attached_to)
             )
         signature = (tuple(resources), tuple(links), graph_tags)
         if signature == self._input:

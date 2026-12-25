@@ -16,6 +16,7 @@ Item {
     required property int count
     required property bool open
     required property var byStatus
+    required property string order
     required property real cardX
     required property real cardY
     required property real cardWidth
@@ -23,7 +24,7 @@ Item {
 
     readonly property color ink: page.tint(tint)
     readonly property bool hovered: page.hoverKey === key
-    readonly property bool lit: hovered || page.litRows[key] === true
+    readonly property bool lit: page.litRows[key] === true      // something in it is linked with what is hovered
 
     x: cardX
     y: cardY
@@ -38,7 +39,7 @@ Item {
         anchors.fill: parent
         radius: 14
         topColor: Qt.tint(Theme.panelRaised, Qt.alpha(card.ink, 0.13))
-        edgeColor: Qt.alpha(card.ink, card.lit ? 0.7 : 0.28)
+        edgeColor: Qt.alpha(card.ink, card.hovered ? 0.7 : card.lit ? 0.45 : 0.28)
     }
     Item {
         width: parent.width
@@ -58,7 +59,7 @@ Item {
         Text {
             anchors.left: dot.right
             anchors.leftMargin: 11
-            anchors.right: countLabel.left
+            anchors.right: sortButton.visible ? sortButton.left : countLabel.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             text: card.name
@@ -67,6 +68,15 @@ Item {
             font.family: Theme.serifFont
             font.pixelSize: 19
             color: Theme.text
+        }
+        GraphSortButton {
+            id: sortButton
+            anchors.right: parent.right
+            anchors.rightMargin: card.page.sortMargin("card")
+            anchors.verticalCenter: parent.verticalCenter
+            order: card.order
+            near: card.hovered
+            hot: card.hovered && card.page.hoverSort
         }
         Text {
             id: countLabel

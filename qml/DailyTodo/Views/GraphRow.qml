@@ -5,7 +5,8 @@ import DailyTodo.Style
 // One line of a card on the resource graph: a sub-tag (it folds), a resource, or "12 more"; or, on top of a
 // further column of a long card, the path of the tag that goes on there. Lines on the left show which
 // tag a row is under. A resource shows its kind, how far along it is, a dot for every other tag family it is in, and
-// how many resources it is linked with. Clicks and hover are the page's (ResourceGraphPage).
+// how many resources it is linked with. A flowchart under the document it belongs to hangs from it by a
+// line in the flowcharts' colour. Clicks and hover are the page's (ResourceGraphPage).
 //
 // What is in a row is made when it comes near the visible part, a few at a time, so opening the page
 // or unfolding everything never blocks the window.
@@ -29,10 +30,15 @@ Item {
     required property var others
     required property var tags
     required property var byStatus
+    required property string order
+    required property bool nested
+    required property bool last
 
     readonly property color ink: page.tint(tint)
     readonly property bool hovered: page.hoverKey === key
-    readonly property bool lit: page.litRows[key] === true
+    readonly property bool lit: page.litRows[key] === true       // linked with the one pointed at, or that one
+    // the one pointed at (or pinned, or just found) stands out; what it is linked with only a little
+    readonly property bool strong: found || type === "resource" && (hovered || page.pinnedId === rowId)
     readonly property bool found: type === "resource" && page.foundId === rowId
     readonly property bool stands: page.pinnedId >= 0 ? lit
                                  : type === "resource" ? page.resourceStands(tags, status)
@@ -65,24 +71,59 @@ Item {
         id: content
         Item {
             Rectangle {                          // under the pointer, linked with what is, or just found
-                visible: row.hovered || row.lit || row.found
+                visible: row.hovered || row.lit || row.strong
                 anchors.fill: parent
                 anchors.margins: 1
                 anchors.leftMargin: 6 + row.indent * 18
                 anchors.rightMargin: 6
                 radius: 8
-                color: Qt.alpha(row.lit || row.found ? row.ink : Theme.text, row.lit || row.found ? 0.2 : 0.07)
+                color: row.strong ? Qt.alpha(row.ink, 0.24) : Qt.alpha(Theme.text, row.hovered ? 0.07 : 0.045)
                 border.width: row.found || row.page.pinnedId === row.rowId && row.type === "resource" ? 1.5 : 0
                 border.color: row.ink
             }
             Repeater {                           // the tags it is under
-                model: row.indent
+                model: row.nested ? row.indent - 1 : row.indent
                 Rectangle {
                     required property int index
                     x: 21 + index * 18
                     width: 1
                     height: parent.height
                     color: Qt.alpha(row.ink, 0.32)
+                }
+            }
+
+            Loader {                             // from the document above it to this flowchart
+                active: row.nested
+                x: 21 + (row.indent - 1) * 18
+                y: -5                            // (up to the document's tile)
+                sourceComponent: Item {
+                    readonly property color ink: Qt.tint(Theme.panelRaised, Qt.alpha(Theme.resourceColor("flowchart"), 0.75))
+                    width: 9
+                    height: row.height / 2 + 6
+                    clip: row.last
+                    Rectangle {                  // (its bottom left corner is the bend)
+                        y: -10
+                        width: 30
+                        height: parent.height + 10
+                        radius: 7
+                        color: "transparent"
+                        border.width: 1.5
+                        border.color: parent.ink
+                        visible: row.last
+                    }
+                    Rectangle {                  // more flowcharts follow
+                        visible: !row.last
+                        width: 1.5
+                        height: row.height + 5
+                        color: parent.ink
+                    }
+                    Rectangle {
+                        visible: !row.last
+                        y: parent.height - 1.5
+                        width: parent.width
+                        height: 1.5
+                        color: parent.ink
+                    }
                 }
             }
 
@@ -113,7 +154,7 @@ Item {
             Text {
                 anchors.left: row.type === "path" ? parent.left : mark.right
                 anchors.leftMargin: row.type === "path" ? 14 : 9
-                anchors.right: marks.left
+                anchors.right: sortButton.visible ? sortButton.left : marks.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.name
@@ -125,6 +166,15 @@ Item {
                 font.strikeout: row.missing
                 color: row.type === "tag" ? Qt.tint(row.ink, Qt.alpha(Theme.text, 0.45))
                      : row.type !== "resource" || row.missing ? Theme.textFaint : Theme.text
+            }
+            GraphSortButton {
+                id: sortButton
+                anchors.right: parent.right
+                anchors.rightMargin: row.page.sortMargin("tag")
+                anchors.verticalCenter: parent.verticalCenter
+                order: row.order
+                near: row.hovered
+                hot: row.hovered && row.page.hoverSort
             }
             Row {
                 id: marks

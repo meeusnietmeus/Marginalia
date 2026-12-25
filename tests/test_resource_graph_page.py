@@ -68,6 +68,7 @@ class ResourceGraphPageTest(unittest.TestCase):
         self.win.close()
         self.engine.deleteLater()
         QTest.qWait(1)
+        self.ctl.search.stop()
         self.repo.close()
         self.assertEqual(self.warnings, [])
 
@@ -158,10 +159,10 @@ class ResourceGraphPageTest(unittest.TestCase):
         self.click(self.at(f"t{self.algebra}"))
         self.assertIn(f"t{self.linear}", self.shown())
         self.click(self.at(f"t{self.linear}"))
-        self.assertIn(f"r{self.docs[0]}", self.shown())
-        self.assertNotIn(f"r{self.docs[49]}", self.shown())
+        self.assertIn(f"r{self.docs[-1]}", self.shown())
+        self.assertNotIn(f"r{self.docs[0]}", self.shown())
         self.click(self.at(f"m{self.linear}"))
-        self.assertIn(f"r{self.docs[49]}", self.shown())
+        self.assertIn(f"r{self.docs[0]}", self.shown())
         QTest.qWait(300)
         self.click(self.at(f"t{self.maths}"))  # the card's title folds all of it
         self.assertFalse([r for r in self.graph.rows.rows if r.card == self.maths])
@@ -182,7 +183,7 @@ class ResourceGraphPageTest(unittest.TestCase):
         self.page.showTag(self.linear)
         self.landed()
         self.assertEqual(self.page.property("focusTag"), self.linear)
-        self.assertIn(f"r{self.docs[0]}", self.shown())
+        self.assertIn(f"r{self.docs[-1]}", self.shown())
         self.assertEqual(self.page.findChild(QQuickItem, "graphTagList").property("count"), 4)
         spot = self.at(f"t{self.linear}")
         self.assertTrue(0 < spot.x() < self.win.width() and 0 < spot.y() < self.win.height())
@@ -208,6 +209,65 @@ class ResourceGraphPageTest(unittest.TestCase):
             QTest.mouseMove(self.win, self.at(f"t{tag}"))
             QTest.qWait(30)
             self.assertEqual((self.page.property("hoverKey"), self.lit()), (f"t{tag}", set()))
+
+    def rows_named(self, name):
+        def walk(item):
+            for child in item.childItems():
+                if child.property("key") == name:
+                    yield child
+                yield from walk(child)
+        return next(walk(self.page))
+
+    def test_the_hovered_resource_stands_out_from_the_ones_it_is_linked_with(self):
+        first, second = f"r{self.chapters[0]}", f"r{self.chapters[1]}"
+        self.graph.reveal([self.docs[0]])
+        QTest.qWait(300)
+        QTest.mouseMove(self.win, self.at(first))
+        doc = f"r{self.docs[0]}"
+        self.until(lambda: self.lit() == {first, doc})
+        self.assertEqual([self.rows_named(k).property("strong") for k in (first, doc, second)], [True, False, False])
+        self.assertTrue(self.rows_named(doc).property("lit"))
+
+    def test_the_sort_button_changes_the_order_and_folds_nothing(self):
+        def order():
+            return [r.id for r in self.graph.rows.rows if r.type == "resource" and r.card == self.thesis]
+        a, b, c = self.chapters
+        self.assertEqual(order(), [c, b, a])         # the newest first
+        card = next(x for x in self.graph.cards.rows if x.tag == self.thesis)
+        margin = 40 + 26 + 12
+        spot = self.at(card.key, dx=card.width - margin)
+        tip = self.page.findChild(QObject, "sortTip")
+        self.click(spot)
+        self.assertEqual(order(), [a, b, c])
+        self.until(lambda: tip.property("opened"))
+        self.assertIn("A to Z", tip.property("text"))
+        self.click(spot)
+        self.assertEqual(order(), [c, b, a])
+        self.assertIn("newest first", tip.property("text"))
+        self.graph.cycleSort(self.thesis)
+        self.graph.setAllOpen(False)
+        self.graph.toggle(self.thesis)               # it is remembered while it is folded
+        self.assertEqual(order(), [a, b, c])
+
+    def test_a_flowchart_that_is_attached_shows_so_at_once(self):
+        ws = self.ctl.currentWorkspaceId
+        paper = self.repo.add_resource(ws, "C:/nope/paper.pdf", "Paper", [self.thesis]).id
+        near = self.repo.add_resource(ws, "C:/nope/a.canvas", "Near", [self.thesis]).id
+        far = self.repo.add_resource(ws, "C:/nope/b.canvas", "Far", [self.maths]).id
+        self.ctl._refresh_resources()
+        for chart in (near, far):
+            self.ctl.setAttachment(chart, paper)
+        self.until(lambda: (r := self.row(f"r{near}")) and r.nested)
+        self.until(lambda: self.graph.belongs)
+        self.assertNotEqual(self.page.property("restBelongs"), "")
+        QTest.qWait(300)
+        QTest.mouseMove(self.win, self.at(f"r{far}"))
+        self.until(lambda: self.lit() == {f"r{far}", f"r{paper}"})
+        tip = self.page.findChild(QObject, "graphTip")
+        self.assertIn("Flowchart of Paper", tip.property("text"))
+        self.ctl.setAttachment(far, -1)
+        self.ctl.setAttachment(near, -1)
+        self.until(lambda: not self.graph.belongs and not self.row(f"r{near}").nested)
 
     def test_the_tooltip_is_beside_the_resource_and_leaves_its_links_to_the_lines(self):
         tip = self.page.findChild(QObject, "graphTip")
@@ -238,9 +298,10 @@ class ResourceGraphPageTest(unittest.TestCase):
         doc = f"r{self.docs[0]}"
         self.assertIn(doc, self.shown())
         self.assertEqual(self.lit(), {chapter, doc})
+        QTest.mouseMove(self.win, QPoint(3, 500))    # (what is hovered is lit too)
         QTest.keyClick(self.win, Qt.Key.Key_Escape)
         QTest.qWait(20)
-        self.assertEqual((self.page.property("pinnedId"), self.lit() - {doc, chapter}), (-1, set()))
+        self.assertEqual((self.page.property("pinnedId"), self.lit()), (-1, set()))
 
     def test_finding_a_resource_unfolds_it(self):
         field = self.page.findChild(QQuickItem, "graphFind")

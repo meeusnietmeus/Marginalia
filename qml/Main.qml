@@ -46,12 +46,12 @@ ApplicationWindow {
     FocusClearTapHandler { hostWindow: root }
 
     // ---- navigation state ----
-    property string currentView: "overview"   // "overview", "questions", "graph", or "tab" (an entry of `tabs`)
+    property string currentView: "overview"   // "overview", "graph", "questions", or "tab" (an entry of `tabs`)
     property int currentTab: -1               // index into `tabs` while currentView === "tab"
 
     property string settingsFolder: ""        // the workspace settings dialog's view of the setting
 
-    // Open resource tabs, after the fixed pages (Overview, Open questions, Resource graph).
+    // Open resource tabs, after the fixed pages (Overview, Resource graph, Open questions).
     // kind: "pdf" (a PDF, or with hasDocument false the notes tab of any other resource) | "video" |
     // "flowchart" | "unified" (every note and question of a PDF on one page; a second tab of the
     // same resource).
@@ -60,7 +60,7 @@ ApplicationWindow {
 
     // ---- recently used (Ctrl+Tab) ----
     // The pages and tabs in the order they were last shown, most recent first, as keys: "overview",
-    // "questions", "graph" or "tab:<uid>". Closed tabs drop out when the list is used.
+    // "graph", "questions" or "tab:<uid>". Closed tabs drop out when the list is used.
     property var recentViews: ["overview"]
     function viewKey() { return currentView === "tab" ? (currentTab >= 0 && currentTab < tabs.count ? "tab:" + tabs.get(currentTab).uid : "") : currentView }
     function noteVisit() {
@@ -79,8 +79,8 @@ ApplicationWindow {
     function switcherEntries() {
         const pages = {
             overview: { title: "Overview", icon: Theme.iconCalendar },
-            questions: { title: "Open questions", icon: Theme.iconInfo, page: questionsPage },
-            graph: { title: "Resource graph", icon: Theme.iconLink, page: graphPage }
+            graph: { title: "Resource graph", icon: Theme.iconLink, page: graphPage },
+            questions: { title: "Open questions", icon: Theme.iconInfo, page: questionsPage }
         }
         const current = viewKey()
         const list = []
@@ -270,13 +270,13 @@ ApplicationWindow {
         currentView: root.currentView
         // whether the pages that unload themselves are loaded, and until when (for their tooltips)
         pageStates: ({
-            questions: { loaded: questionsPage.loaded, unloadsAt: questionsPage.unloadsAt },
-            graph: { loaded: graphPage.loaded, unloadsAt: graphPage.unloadsAt }
+            graph: { loaded: graphPage.loaded, unloadsAt: graphPage.unloadsAt },
+            questions: { loaded: questionsPage.loaded, unloadsAt: questionsPage.unloadsAt }
         })
         currentTab: root.currentTab
         onWorkspaceSelected: (id) => root.controller.setWorkspace(id)
         onCreateWorkspaceRequested: newWorkspace.open()
-        onViewRequested: (kind) => root.currentView = kind    // "overview" | "questions" | "graph"
+        onViewRequested: (kind) => root.currentView = kind    // "overview" | "graph" | "questions"
         onTabClicked: (index) => { root.currentView = "tab"; root.currentTab = index }
         onTabCloseClicked: (index) => root.closeTab(index)
         onWorkspaceSettingsRequested: workspaceSettings.open()
@@ -301,22 +301,22 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.topMargin: 10                // a little air under the navbar, on every page
         currentIndex: root.currentView === "overview" ? 0
-                    : root.currentView === "questions" ? 1
-                    : root.currentView === "graph" ? 2 : 3 + root.currentTab
+                    : root.currentView === "graph" ? 1
+                    : root.currentView === "questions" ? 2 : 3 + root.currentTab
 
         OverviewPage { id: overviewPage; controller: root.controller; actions: resourceActions }
         // Made when first opened, unloaded 5 minutes after they were left (the Overview stays).
-        LazyPage {
-            id: questionsPage
-            shown: root.currentView === "questions"
-            sourceComponent: OpenQuestionsPage { controller: root.controller; actions: resourceActions }
-        }
         LazyPage {
             id: graphPage
             property int tagToShow: -2           // asked for before the page was made
             shown: root.currentView === "graph"
             onLoaded: if (tagToShow > -2) { item.showTag(tagToShow); tagToShow = -2 }
             sourceComponent: ResourceGraphPage { controller: root.controller; actions: resourceActions }
+        }
+        LazyPage {
+            id: questionsPage
+            shown: root.currentView === "questions"
+            sourceComponent: OpenQuestionsPage { controller: root.controller; actions: resourceActions }
         }
 
         Repeater {

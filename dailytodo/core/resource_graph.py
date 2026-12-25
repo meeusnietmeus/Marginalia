@@ -13,8 +13,12 @@ resources, laid out as a board. No Qt and no storage in here, so it is plain uni
   picture stays calm however much is in it, and unfolding a tag shows which resources they are.
 * With more than BUSY such lines, the board only draws one band per pair of cards until something is
   pointed at; its own lines are always there to be lit.
-* A long list of resources is cut after LIST_CAP rows ("12 more"), so a card never gets endless. The
-  resources with the most links come first.
+* The resources of a tag are sorted by when they were added, the newest first, or by name: a choice per
+  tag (``Folding.by_name``). A long list is cut after LIST_CAP rows ("12 more"), so a card never gets
+  endless.
+* A flowchart that belongs to a document is listed right under it when they have the same home, and
+  stays with it whatever the order. When they don't, a line of another kind (``Board.belongs``) joins
+  them as long as one of the two is shown itself.
 * Cards stand in columns with room between them, where the links run. Cards that link to each other
   a lot are put next to each other. Folding moves what is below it in its own column, and what is on
   its right when the card gets another column; never what comes before it.
@@ -63,6 +67,8 @@ class GraphResource:
     tags: tuple[str, ...] = ()  # tag names, with the ones above them (for the tag filter)
     own: tuple[int, ...] = ()  # the ids of the tags it was given itself
     status: str = "unopened"  # how far along it is (see resources.STATUSES)
+    added: float = 0.0  # when, as a timestamp
+    attached: int | None = None  # a flowchart: the document it belongs to
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +84,7 @@ class GraphNode:
     degree: int  # how many resources it is linked with
     status: str = "unopened"
     others: tuple[int, ...] = ()  # the colours of the other tag families it is in
+    attached: int = -1  # a flowchart: the document it belongs to
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +116,9 @@ class ResourceGraph:
     areas: tuple[Area, ...] = ()
     tops: tuple[int, ...] = ()  # the tags that get a card (they hold something), UNTAGGED last
     children: Mapping[int, tuple[int, ...]] = field(default_factory=dict)  # sub-tags that hold something
-    members: Mapping[int, tuple[int, ...]] = field(default_factory=dict)  # resources listed under a tag
+    members: Mapping[int, tuple[int, ...]] = field(default_factory=dict)  # resources listed under a tag, newest first
+    named: Mapping[int, tuple[int, ...]] = field(default_factory=dict)  # ... the same, by name
+    nested: Mapping[int, int] = field(default_factory=dict)  # flowchart -> the document it is listed under
     held: Mapping[int, int] = field(default_factory=dict)  # resources listed in a tag or below it
     statuses: Mapping[int, Mapping[str, int]] = field(default_factory=dict)  # ... per status
 
@@ -212,6 +221,7 @@ def build_graph(
             r.id, r.name, r.kind, r.missing, tuple(sorted(r.tags, key=str.casefold)), home,
             path.get(home, "Untagged"), color_of.get(home, -1), degree[r.id], r.status,
             tuple(own_color[t] for t in families),
+            r.attached if r.attached in by_id and r.attached != r.id else -1,
         )
         nodes.append(node)
         listed.setdefault(home, []).append(node)
@@ -222,6 +232,10 @@ def build_graph(
             held[t] = held.get(t, 0) + 1
             per = statuses.setdefault(t, {})
             per[r.status] = per.get(r.status, 0) + 1
+
+    home_of = {n.id: n.home for n in nodes}
+    parent_of = {n.id: n.attached for n in nodes if n.attached >= 0}
+    nested = {i: doc for i, doc in parent_of.items() if home_of[i] == home_of[doc] and doc not in parent_of}
 
     children: dict[int, list[int]] = {}
     parents = set()
@@ -238,8 +252,10 @@ def build_graph(
                    above[t.id], t.id in parents) for t in order),
         tuple(tops),
         {t: tuple(kids) for t, kids in children.items()},
-        {t: tuple(n.id for n in sorted(ns, key=lambda n: (-n.degree, n.name.casefold(), n.id)))
+        {t: tuple(sorted((n.id for n in ns), key=lambda i: (by_id[i].added, i), reverse=True))
          for t, ns in listed.items()},
+        {t: tuple(n.id for n in sorted(ns, key=lambda n: (n.name.casefold(), n.id))) for t, ns in listed.items()},
+        nested,
         held,
         statuses,
     )
@@ -248,11 +264,13 @@ def build_graph(
 # ------------------------------------------------------------- what is shown
 @dataclass
 class Folding:
-    """What the user unfolded. Everything starts folded: just the titles of the cards."""
+    """What the user unfolded, and how tags are sorted. Everything starts folded: just the titles
+    of the cards."""
 
     touched: dict[int, bool] = field(default_factory=dict)  # tag -> open
     full: set[int] = field(default_factory=set)  # tags whose resources are all listed, past the cap
     extra: set[int] = field(default_factory=set)  # resources listed although they are past the cap
+    by_name: set[int] = field(default_factory=set)  # tags sorted by name instead of by date added
 
     def is_open(self, tag: int) -> bool:
         return self.touched.get(tag, False)
@@ -271,6 +289,7 @@ class BoardCard:
     y: float
     width: float
     height: float
+    order: str = ""  # how its own resources are sorted: "added" or "name" ("": nothing to sort)
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,6 +311,9 @@ class BoardRow:
     others: tuple[int, ...] = ()
     tags: tuple[str, ...] = ()
     by_status: Mapping[str, int] = field(default_factory=dict)
+    order: str = ""  # a tag: as on a card
+    nested: bool = False  # a flowchart, right under the document it belongs to
+    last: bool = False  # ... the last one there
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,6 +331,7 @@ class Board:
     rows: tuple[BoardRow, ...] = ()
     links: tuple[BoardLink, ...] = ()
     bands: tuple[BoardLink, ...] = ()  # the links per pair of cards, when there are too many lines
+    belongs: tuple[BoardLink, ...] = ()  # from a flowchart to its document, when it isn't listed under it
     ports: str = ""  # a dot where links leave a card (an SVG path)
     anchor: Mapping[int, str] = field(default_factory=dict)  # resource -> the row that stands for it
     width: float = 0.0
@@ -316,19 +339,27 @@ class Board:
 
 
 def _outline(graph: ResourceGraph, folding: Folding, top: int) -> list[tuple[str, int, int]]:
-    """The rows of a card, as (type, id, indent)."""
+    """The rows of a card, as (type, id, indent); a "chart" is a flowchart under its document."""
     rows: list[tuple[str, int, int]] = []
+    extra = {graph.nested.get(i, i) for i in folding.extra}
 
     def walk(tag: int, indent: int) -> None:
         for child in graph.children.get(tag, ()):
             rows.append(("tag", child, indent))
             if folding.is_open(child):
                 walk(child, indent + 1)
-        members = graph.members.get(tag, ())
+        members, charts = [], {}
+        for m in (graph.named if tag in folding.by_name else graph.members).get(tag, ()):
+            if m in graph.nested:
+                charts.setdefault(graph.nested[m], []).append(m)
+            else:
+                members.append(m)
         shown = members
         if tag not in folding.full and len(members) > LIST_CAP + 1:  # never "1 more"
-            shown = [m for i, m in enumerate(members) if i < LIST_CAP or m in folding.extra]
-        rows.extend(("resource", m, indent) for m in shown)
+            shown = [m for i, m in enumerate(members) if i < LIST_CAP or m in extra]
+        for m in shown:
+            rows.append(("resource", m, indent))
+            rows.extend(("chart", c, indent + 1) for c in charts.get(m, ()))
         if len(members) > LIST_CAP + 1 and (len(shown) < len(members) or tag in folding.full):
             rows.append(("more", tag, indent))
 
@@ -346,7 +377,7 @@ def _flow(outline: list[tuple[str, int, int]]) -> list[list[tuple[str, int, int]
     above: list[int] = []  # the tags the row at `start` is in
     while len(outline) - start > FLOW + 4:
         cuts = range(start + FLOW - 6, start + FLOW + 1)
-        cut = min(cuts, key=lambda i: (("tag", "resource", "more").index(outline[i][0]),
+        cut = min(cuts, key=lambda i: (("tag", "resource", "more", "chart").index(outline[i][0]),
                                        outline[i][2] if outline[i][0] == "tag" else 0, -i))
         columns.append((above, outline[start:cut]))
         above = list(above)
@@ -473,12 +504,18 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
         for child in graph.children.get(tag, ()):
             settle(child, key)
 
-    def make_row(kind: str, id_: int, top: int, indent: int, x: float, y: float) -> BoardRow:
-        if kind == "resource":
+    def order(tag: int) -> str:
+        if not folding.is_open(tag) or sum(m not in graph.nested for m in graph.members.get(tag, ())) < 2:
+            return ""
+        return "name" if tag in folding.by_name else "added"
+
+    def make_row(kind: str, id_: int, top: int, indent: int, x: float, y: float, last: bool) -> BoardRow:
+        if kind in ("resource", "chart"):
             n = node_of[id_]
             anchor[id_] = f"r{id_}"
-            return BoardRow(f"r{id_}", kind, id_, top, indent, x, y, n.name, n.color, n.degree, kind=n.kind,
-                            missing=n.missing, status=n.status, others=n.others, tags=n.tags)
+            return BoardRow(f"r{id_}", "resource", id_, top, indent, x, y, n.name, n.color, n.degree,
+                            kind=n.kind, missing=n.missing, status=n.status, others=n.others, tags=n.tags,
+                            nested=kind == "chart", last=kind == "chart" and last)
         area = area_of.get(id_)
         color = area.color if area else -1
         if kind == "path":  # (the card's own name is above it already)
@@ -487,7 +524,7 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
         if kind == "tag":
             settle(id_, f"t{id_}")
             return BoardRow(f"t{id_}", kind, id_, top, indent, x, y, area.name, color, graph.held[id_],
-                            folding.is_open(id_), by_status=graph.statuses[id_])
+                            folding.is_open(id_), by_status=graph.statuses[id_], order=order(id_))
         full = id_ in folding.full
         hidden = [] if full else [m for m in graph.members[id_] if anchor[m] != f"r{m}"]
         for m in hidden:
@@ -505,13 +542,14 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
             key = f"t{top}"
             cards.append(BoardCard(top, key, area.name if area else "Untagged", area.color if area else -1,
                                    graph.held[top], folding.is_open(top), graph.statuses[top],
-                                   left, y, card_width, card_height))
+                                   left, y, card_width, card_height, order(top)))
             spot[key] = (left, left + card_width, y + HEADER_H / 2)
             settle(top, key)
             for c, part in enumerate(flow):
                 x = left + c * (CARD_W + INNER_GAP)
                 for i, (kind, id_, indent) in enumerate(part):
-                    row = make_row(kind, id_, top, indent, x, y + HEADER_H + i * ROW_H)
+                    last = i + 1 == len(part) or part[i + 1][0] != "chart"
+                    row = make_row(kind, id_, top, indent, x, y + HEADER_H + i * ROW_H, last)
                     rows.append(row)
                     spot[row.key] = (x, x + CARD_W, row.y + ROW_H / 2)
             y += card_height + CARD_GAP
@@ -537,6 +575,17 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
         line, end_a, end_b = _curve(spot[a], spot[b])
         links.append(BoardLink(a, b, count, line, (_head(*end_b) if forth else "") + (_head(*end_a) if back else "")))
         ports.update((end_a[:2], end_b[:2]))
+    owned: dict[tuple[str, str], int] = {}
+    for n in graph.nodes:
+        if n.attached >= 0 and n.id not in graph.nested:
+            a, b = anchor[n.id], anchor[n.attached]
+            if a != b and (a == f"r{n.id}" or b == f"r{n.attached}"):
+                owned[a, b] = owned.get((a, b), 0) + 1
+    belongs = []
+    for (a, b), count in owned.items():
+        aside = 7 if (a, b) in merged or (b, a) in merged else 0  # (else a link would hide it)
+        ends = [(x1, x2, y + aside) for x1, x2, y in (spot[a], spot[b])]
+        belongs.append(BoardLink(a, b, count, _curve(*ends)[0], ""))
     bands: dict[tuple[str, str], int] = {}
     if len(merged) > BUSY:
         card_of = {row.key: f"t{row.card}" for row in rows}
@@ -548,4 +597,4 @@ def lay_out(graph: ResourceGraph, folding: Folding, columns: Sequence[Sequence[i
     dots = "".join(f"M{x - r:.1f} {y:.1f}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0Z" for x, y in sorted(ports))
     return Board(tuple(cards), tuple(rows), tuple(links),
                  tuple(BoardLink(a, b, n, _curve(spot[a], spot[b])[0], "") for (a, b), n in bands.items()),
-                 dots, anchor, max(0.0, left - GUTTER), height)
+                 tuple(belongs), dots, anchor, max(0.0, left - GUTTER), height)

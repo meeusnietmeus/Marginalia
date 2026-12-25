@@ -7,7 +7,7 @@ from PySide6.QtGui import QGuiApplication
 
 from dailytodo.core import UNTAGGED, Folding, GraphResource, GraphTag, arrange, build_graph, lay_out, merge_links
 from dailytodo.core.resource_graph import BUSY, CARD_W, FLOW, HEADER_H, LIST_CAP, ROW_H
-from dailytodo.storage import SqliteTodoRepository
+from dailytodo.storage import ClientState, SqliteTodoRepository
 from dailytodo.ui import TodoController
 
 
@@ -67,9 +67,9 @@ class BuildTest(unittest.TestCase):
         rows = [(r.type, r.name, r.indent) for r in board_of(self.graph()).rows if r.card == 1]
         self.assertEqual(rows, [
             ("tag", "Linear algebra", 0),
-            ("resource", "Eigen video", 1),  # the most links first
+            ("resource", "Both", 1),  # the newest first
+            ("resource", "Eigen video", 1),
             ("resource", "Lecture 4", 1),
-            ("resource", "Both", 1),
             ("resource", "Calculus notes", 0),
         ])
 
@@ -141,7 +141,7 @@ class LayoutTest(unittest.TestCase):
     def test_a_long_list_is_cut_and_the_rest_can_be_shown(self):
         graph = build_graph(many(30), [(29, 28)], [GraphTag(1, "A")])
         rows = board_of(graph).rows
-        self.assertEqual([r.id for r in rows[:2]], [28, 29])  # linked ones come first
+        self.assertEqual([r.id for r in rows[:2]], [29, 28])  # the newest come first
         self.assertEqual((len(rows), rows[-1].type, rows[-1].name), (LIST_CAP + 1, "more", f"{30 - LIST_CAP} more"))
         found = board_of(graph, opened(graph, extra={20})).rows
         self.assertIn(20, [r.id for r in found if r.type == "resource"])
@@ -217,6 +217,81 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual([(b.a, b.b, b.count) for b in busy.bands], [("t1", "t2", 64)])
 
 
+class SortTest(unittest.TestCase):
+    TAGS = [GraphTag(1, "Maths"), GraphTag(2, "Algebra", 1)]
+
+    def names(self, graph, **more):
+        return [r.name for r in board_of(graph, opened(graph, **more)).rows if r.type == "resource"]
+
+    def graph(self):
+        return build_graph([GraphResource(i, name, "pdf", own=(tag,), added=added) for i, name, tag, added in [
+            (1, "b", 2, 30.0), (2, "C", 2, 10.0), (3, "a", 2, 20.0), (4, "z", 1, 5.0), (5, "y", 1, 9.0)]], [], self.TAGS)
+
+    def test_the_newest_come_first_and_each_tag_has_its_own_order(self):
+        graph = self.graph()
+        self.assertEqual(self.names(graph), ["b", "a", "C", "y", "z"])
+        self.assertEqual(self.names(graph, by_name={2}), ["a", "b", "C", "y", "z"])
+        self.assertEqual(self.names(graph, by_name={1}), ["b", "a", "C", "y", "z"])
+
+    def test_only_an_unfolded_tag_with_something_to_sort_has_a_button(self):
+        graph = self.graph()
+        board = board_of(graph, opened(graph, by_name={2}))
+        self.assertEqual((board.cards[0].order, board.rows[0].order), ("added", "name"))
+        folded = board_of(graph, opened(graph, 2))
+        self.assertEqual((folded.cards[0].order, folded.rows[0].order), ("added", ""))
+        single = build_graph([GraphResource(1, "a", "pdf", own=(1,))], [], self.TAGS)
+        self.assertEqual(board_of(single).cards[0].order, "")
+
+    def test_the_order_decides_what_a_long_list_shows(self):
+        graph = build_graph(many(20), [], [GraphTag(1, "A")])
+        self.assertEqual(self.names(graph)[0], "Doc 019")
+        self.assertEqual(self.names(graph, by_name={1}), [f"Doc {i:03}" for i in range(LIST_CAP)])
+
+
+class FlowchartTest(unittest.TestCase):
+    """A flowchart that belongs to a document."""
+
+    TAGS = [GraphTag(1, "Maths"), GraphTag(2, "Thesis"), GraphTag(3, "Algebra", 1)]
+
+    def graph(self, chart_tag, links=(), docs=3, attached=0):
+        return build_graph(many(docs) + [
+            GraphResource(90, "Chart", "flowchart", own=(chart_tag,), added=99.0, attached=attached)], links, self.TAGS)
+
+    def test_it_is_listed_under_its_document_whatever_the_order(self):
+        graph = self.graph(1)
+        for by_name in (set(), {1}):
+            board = board_of(graph, opened(graph, by_name=by_name))
+            rows = [r for r in board.rows if r.type == "resource"]
+            at = [r.id for r in rows].index(90)
+            self.assertEqual((rows[at - 1].id, rows[at].nested, rows[at].last, rows[at].indent), (0, True, True, 1))
+            self.assertEqual(board.belongs, ())
+
+    def test_it_stays_with_its_document_in_a_long_list(self):
+        graph = self.graph(1, docs=20)  # (document 0 is the oldest: past the cap)
+        rows = board_of(graph).rows
+        self.assertNotIn("r90", [r.key for r in rows])
+        self.assertEqual(rows[-1].count, 13)
+        keys = [r.key for r in board_of(graph, opened(graph, extra={90})).rows]
+        self.assertEqual(keys[keys.index("r90") - 1], "r0")
+
+    def test_under_another_tag_a_line_joins_them(self):
+        graph = self.graph(2)
+        self.assertEqual([(k.a, k.b) for k in board_of(graph).belongs], [("r90", "r0")])
+        self.assertEqual([(k.a, k.b) for k in board_of(graph, opened(graph, 1)).belongs], [("r90", "t1")])
+        self.assertEqual([(k.a, k.b) for k in board_of(graph, opened(graph, 2)).belongs], [("t2", "r0")])
+        self.assertEqual(board_of(graph, Folding()).belongs, ())  # neither is shown
+        self.assertEqual(board_of(graph).links, ())  # it is no link
+
+    def test_the_line_is_not_hidden_by_a_link_between_the_same_two(self):
+        board = board_of(self.graph(2, links=[(90, 0)]))
+        self.assertNotEqual(board.belongs[0].line, board.links[0].line)
+
+    def test_a_document_that_is_not_there_is_ignored(self):
+        for attached in (777, 90, None):
+            graph = self.graph(1, attached=attached)
+            self.assertEqual((dict(graph.nested), board_of(graph).belongs), ({}, ()))
+
+
 class ModelTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -252,6 +327,27 @@ class ModelTest(unittest.TestCase):
         wait(200)
         self.assertEqual(len(calls), 1)
 
+    def test_the_order_is_remembered_per_workspace(self):
+        client = ClientState(":memory:")
+        self.addCleanup(client.close)
+        home, other = self.repo.list_workspaces()[0].id, self.repo.create_workspace("Other").id
+        first = TodoController(self.repo, client_state=client)
+        first.resourceGraph.rebuild()
+        wait(200)
+        first.resourceGraph.cycleSort(UNTAGGED)
+
+        again = TodoController(self.repo, client_state=client)  # the app is opened again
+        graph = again.resourceGraph
+        for workspace, order in ((home, "name"), (other, None), (home, "name")):
+            again.setWorkspace(workspace)
+            graph.rebuild()
+            wait(200)
+            graph.setAllOpen(True)
+            self.assertEqual([c.order for c in graph.cards.rows], [order] if order else [])
+        graph.cycleSort(UNTAGGED)
+        self.assertEqual(graph.cards.rows[0].order, "added")
+        self.assertIsNone(client.workspace_setting(home, "graph_sorted_by_name"))
+
     def test_loading_shows_only_when_it_takes_long(self):
         real = self.kg._compute
         release = threading.Event()
@@ -283,8 +379,9 @@ class ModelTest(unittest.TestCase):
         self.assertEqual((title["type"], title["name"]), ("card", "Untagged"))
         self.assertEqual(self.kg.rowAt(10, HEADER_H + ROW_H / 2), {})  # folded
         self.kg.toggle(UNTAGGED)
+        self.kg.cycleSort(UNTAGGED)  # by name
         row = self.kg.rowAt(10, HEADER_H + ROW_H / 2)
-        self.assertEqual((row["type"], row["count"]), ("resource", 1))  # linked ones first
+        self.assertEqual((row["type"], row["name"], row["count"]), ("resource", "One", 1))
         self.assertEqual(self.kg.rowAt(-5, 10), {})
         self.assertEqual([n["name"] for n in self.kg.neighbours(row["id"])], ["Two"])
 
