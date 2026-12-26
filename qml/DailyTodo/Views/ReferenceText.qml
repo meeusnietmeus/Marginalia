@@ -1,94 +1,37 @@
 import QtQuick
 import QtQuick.Shapes
 import DailyTodo.Style
+import DailyTodo.Controls
 
-// Todo text as stored (with `@{id|name}` / `!{id|name}`), rendered with its references:
+// The text of a todo, note, question or answer, with its links to click:
 //   * a resource is normal-coloured text with a dotted underline (click to open it, like a card
 //     in the library)
 //   * a tag is normal-coloured text on a slightly lighter background, like a chip (click to see
 //     it in the Resource graph)
 //   * a reference to something that was deleted stays as dim, struck-through text
-// **bold**, *italic*, "- " bullets, `code` and $formulas$ are drawn from the raw text (core/markdown.py).
-// A web address, written bare or as [name](address), is a link too (accent coloured).
+//   * a web address, written bare or as [name](address), is accent coloured
+// What the text looks like is up to TextLayers, like everywhere; ContentText is for text without links.
 // A read-only TextEdit rather than a Text, because it can tell where each character is drawn
 // (positionToRectangle). Qt Quick cannot draw a dotted underline, so the links' own underline is
 // switched off (controller.styleLinks) and dotted lines are drawn under them instead.
 TextEdit {
     id: label
 
-    property var controller
+    readonly property var controller: TextLayers.engine
     property string source                    // the stored text
     property color baseColor: Theme.text
     readonly property color linkColor: Theme.accent      // web links; resources keep the text colour
 
-    readonly property var pieces: controller
-        ? controller.segments(source, controller.referencesRevision)
-        : [{ type: "text", text: source, id: -1, missing: false }]
+    readonly property var pieces: controller ? TextLayers.pieces(source)
+                                             : [{ type: "text", text: source, id: -1, missing: false }]
 
-    function esc(s) {
-        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                .replace(/\n/g, "<br>")
-    }
-
-    // A $formula$ is a picture, one character wide in the document. A formula that can't be drawn
-    // stays as typed, and so does a new one until its picture has been made in the background.
-    property int formulaRevision: 0           // bumped when that has happened: html() is read again
-    readonly property bool hasFormula: pieces.some(p => p.type === "math")
-    property bool formulaWaiting: false
-    Connections {
-        target: label.controller
-        enabled: label.hasFormula
-        function onFormulasDrawn() {
-            // (only the texts that wait for one: the others stay as they are)
-            if (label.formulaWaiting) { label.formulaWaiting = false; label.formulaRevision++ }
-        }
-    }
-    function formula(latex) {
-        const image = controller ? controller.formulaImage(latex, "" + baseColor, font.pixelSize) : ({})
-        if (image.waiting)
-            waitLater.restart()
-        if (!image.url)
-            return esc("$" + latex + "$")
-        return "<img src=\"" + image.url + "\" width=\"" + image.width + "\" height=\"" + image.height
-             + "\" style=\"vertical-align:middle;\">"
-    }
-
-    // how many characters of the document a piece takes
+    // how many characters of the document a piece takes (a picture: one)
     function pieceLength(p) {
-        if (p.type === "math")
-            return controller && controller.formulaImage(p.text, "" + baseColor, font.pixelSize).url ? 1 : p.text.length + 2
-        return p.text.length + ((p.type === "tag" && !p.missing) || p.type === "code" ? 2 : 0)
-    }
-
-    function html() {
-        formulaRevision
-        let out = ""
-        for (const p of pieces) {
-            const before = out.length
-            if (p.type === "link")
-                out += "<a href=\"link:" + p.url.replace(/&/g, "&amp;").replace(/"/g, "%22") + "\"><span style=\"color:"
-                     + linkColor + ";\">" + esc(p.text) + "</span></a>"
-            else if (p.type === "resource" && !p.missing)
-                // the colour goes on a span inside the link: rich text would make a link blue
-                out += "<a href=\"resource:" + p.id + "\"><span style=\"color:" + baseColor + ";\">"
-                     + esc(p.text) + "</span></a>"
-            else if (p.type === "tag" && !p.missing)
-                out += "<a href=\"tag:" + p.id + "\"><span style=\"background-color:" + Theme.hover
-                     + ";color:" + baseColor + ";\">&nbsp;" + esc(p.text) + "&nbsp;</span></a>"
-            else if (p.type === "code")
-                out += "<span style=\"font-family:Consolas,monospace;background-color:" + Theme.hover
-                     + ";color:" + baseColor + ";\">&nbsp;" + esc(p.text) + "&nbsp;</span>"
-            else if (p.type === "math")
-                out += formula(p.text)
-            else if (p.missing)
-                out += "<span style=\"color:" + Theme.textFaint + ";\"><s>" + esc(p.text) + "</s></span>"
-            else
-                out += esc(p.text)
-            // **bold** and *italic* wrap whatever the piece became (also a link or a chip)
-            if (p.bold) out = out.substring(0, before) + "<b>" + out.substring(before) + "</b>"
-            if (p.italic) out = out.substring(0, before) + "<i>" + out.substring(before) + "</i>"
-        }
-        return out
+        const spaces = (p.type === "tag" && !p.missing) || p.type === "code"
+                     ? (p.first !== false ? 1 : 0) + (p.last !== false ? 1 : 0) : 0
+        if (TextLayers.isFormula(p))
+            return spaces + (TextLayers.picture(p.text, baseColor, font.pixelSize, "").url ? 1 : p.text.length + 2)
+        return p.text.length + spaces
     }
 
     // ---- dotted underlines ------------------------------------------------------------------
@@ -113,7 +56,9 @@ TextEdit {
                         const first = positionToRectangle(from)
                         const last = positionToRectangle(i - 1)
                         const ch = p.text.charAt(i - 1 - pos)
-                        out.push({ x1: first.x, x2: last.x + metrics.advanceWidth(ch),
+                        out.push({ x1: first.x, x2: i === pos + len ? positionToRectangle(i).x > last.x && positionToRectangle(i).y === last.y
+                                               ? positionToRectangle(i).x : last.x + metrics.advanceWidth(ch)
+                                           : last.x + metrics.advanceWidth(ch),
                                    y: first.y + first.height - 1, colour: colour })
                         from = i
                         if (next !== null) lineY = next.y
@@ -141,8 +86,6 @@ TextEdit {
     // "Later" as timers, not Qt.callLater: a list that is rebuilt destroys its texts before a
     // queued call runs, and a timer goes with its text.
     Timer { id: restyleLater; interval: 0; onTriggered: label.restyle() }
-    // (set apart from html(): a binding must not change what others depend on while it is read)
-    Timer { id: waitLater; interval: 0; onTriggered: label.formulaWaiting = true }
     Timer { id: underlinesLater; interval: 0; onTriggered: label.computeUnderlines() }
 
     Repeater {
@@ -163,7 +106,8 @@ TextEdit {
             }
         }
     }
-    text: html()
+    text: TextLayers.html(pieces, { color: baseColor, pixelSize: font.pixelSize, markColor: Theme.warning,
+                                    links: true, simple: false, tallest: 0 })
     textFormat: TextEdit.RichText
     wrapMode: TextEdit.Wrap
     readOnly: true

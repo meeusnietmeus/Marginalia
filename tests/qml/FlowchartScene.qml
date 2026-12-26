@@ -8,6 +8,7 @@ import DailyTodo.Views
 ApplicationWindow {
     id: root
     required property var controller
+    Binding { target: TextLayers; property: "engine"; value: root.controller }
     readonly property Item page: thePage
     width: 1100
     height: 760

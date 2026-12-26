@@ -236,27 +236,27 @@ Item {
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
                         spacing: 8
-                        Text {
+                        ContentText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: option.modelData.create === true ? "+" : picker.activator
+                            content: option.modelData.create === true ? "+" : picker.activator
                             font.pixelSize: 13
                             font.bold: true
                             color: picker.activator === "@" ? Theme.resourceWeb : Theme.accentHover
                         }
-                        Text {
+                        ContentText {
                             id: optionName
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, parent.width - 28)
-                            text: option.modelData.name
+                            content: option.modelData.name
                             elide: Text.ElideRight
                             font.pixelSize: 13
                             color: Theme.text
                         }
-                        Text {                                  // where a sub-tag sits: "Maths"
+                        ContentText {                                  // where a sub-tag sits: "Maths"
                             visible: text !== ""
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, parent.width - 28 - optionName.width - 8)
-                            text: option.modelData.hint === undefined ? "" : option.modelData.hint
+                            content: option.modelData.hint === undefined ? "" : option.modelData.hint
                             elide: Text.ElideRight
                             font.pixelSize: 11
                             color: Theme.textFaint
@@ -267,13 +267,13 @@ Item {
                 }
             }
 
-            Text {
+            ContentText {
                 visible: picker.results.length === 0
                 width: popup.availableWidth
                 height: 30
                 leftPadding: 10
                 verticalAlignment: Text.AlignVCenter
-                text: picker.activator === "@" ? "No matching resource" : "No matching tag"
+                content: picker.activator === "@" ? "No matching resource" : "No matching tag"
                 font.pixelSize: 13
                 color: Theme.textFaint
             }

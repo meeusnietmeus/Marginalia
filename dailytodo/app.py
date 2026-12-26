@@ -110,6 +110,7 @@ def run(argv: list[str] | None = None) -> int:
 
     engine = QQmlApplicationEngine()
     engine.addImportPath(str(QML_DIR))
+    controller.show_formulas_in(engine)
     # Main.qml declares these as properties, so there are no hidden context-property globals.
     engine.setInitialProperties({"controller": controller, "appTitle": config.title})
     engine.load(QUrl.fromLocalFile(str(QML_DIR / "Main.qml")))

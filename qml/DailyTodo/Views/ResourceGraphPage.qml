@@ -504,11 +504,10 @@ Item {
                 kind: pinRow.parent.node ? pinRow.parent.node.kind : ""
                 missing: !!pinRow.parent.node && pinRow.parent.node.missing
             }
-            Text {
+            ContentText {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, 300)
-                text: pinRow.parent.node ? pinRow.parent.node.name : ""
-                textFormat: Text.PlainText
+                content: pinRow.parent.node ? pinRow.parent.node.name : ""
                 elide: Text.ElideRight
                 font.pixelSize: 13
                 color: Theme.text
@@ -516,7 +515,7 @@ Item {
             CapsLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 readonly property int count: pinRow.parent.node ? pinRow.parent.node.degree : 0
-                text: count + (count === 1 ? " link" : " links")
+                content: count + (count === 1 ? " link" : " links")
             }
             IconButton {
                 id: unpinButton

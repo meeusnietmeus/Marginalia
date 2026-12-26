@@ -1919,9 +1919,9 @@ Item {
                         height: 16
                         kind: view.attachedKind
                     }
-                    Text {
+                    ContentText {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: view.attachedName
+                        content: view.attachedName
                         font.pixelSize: 12
                         color: docHover.hovered ? Theme.text : Theme.textMuted
                         elide: Text.ElideRight
@@ -2359,10 +2359,10 @@ Item {
             font.pixelSize: 26
             color: Theme.textMuted
         }
-        Text {
+        ContentText {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: view.loadError
+            content: view.loadError
             wrapMode: Text.Wrap
             font.pixelSize: 13
             color: Theme.textFaint

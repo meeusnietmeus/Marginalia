@@ -86,14 +86,14 @@ Item {
 
         InputBlocker {}                         // floats over the page: nothing under it reacts
 
-        Text {
+        ContentText {
             id: label
             anchors.left: parent.left
             anchors.leftMargin: 16
             anchors.right: undoButton.left
             anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            text: toast.message
+            content: toast.message
             elide: Text.ElideRight
             font.pixelSize: 13
             color: Theme.text

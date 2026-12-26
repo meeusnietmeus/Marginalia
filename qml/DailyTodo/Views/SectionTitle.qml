@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import DailyTodo.Style
+import DailyTodo.Controls
 
 // The heading of a section ("Timeline", "Library", "Notes"...): the title in the serif, with an
 // optional count in a pill after it. While `loading` stays true for a moment, the title pulses.
@@ -48,11 +49,11 @@ Item {
         width: Math.min(implicitWidth, heading.width)
         spacing: 10
 
-        Label {
+        ContentText {
             id: label
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, heading.width - (pill.visible ? pill.width + row.spacing : 0))
-            text: heading.text
+            content: heading.text
             elide: Text.ElideRight
             font.family: Theme.serifFont
             font.pixelSize: heading.size

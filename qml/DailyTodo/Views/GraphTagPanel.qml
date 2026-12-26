@@ -179,15 +179,14 @@ Item {
                     border.width: entry.modelData.depth === 0 ? 0 : 1.5
                     border.color: entry.ink
                 }
-                Text {
+                ContentText {
                     anchors.left: swatch.right
                     anchors.leftMargin: 9
                     anchors.right: count.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     // filtered, a sub-tag shows the tag above it too
-                    text: entry.filtering ? entry.modelData.path : entry.modelData.name
-                    textFormat: Text.PlainText
+                    content: entry.filtering ? entry.modelData.path : entry.modelData.name
                     elide: entry.filtering ? Text.ElideLeft : Text.ElideRight
                     font.pixelSize: 13
                     font.italic: entry.modelData.tag === -1
@@ -198,7 +197,7 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    text: entry.modelData.count
+                    content: entry.modelData.count
                     color: Theme.textFaint
                 }
             }
@@ -249,9 +248,9 @@ Item {
                         anchors.centerIn: parent
                         spacing: 6
                         StatusDot { anchors.verticalCenter: parent.verticalCenter; status: chip.modelData.key; size: 11 }
-                        Text {
+                        ContentText {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: chip.modelData.label + "  " + chip.count
+                            content: chip.modelData.label + "  " + chip.count
                             font.pixelSize: 11
                             color: chip.count > 0 ? Theme.text : Theme.textFaint
                         }

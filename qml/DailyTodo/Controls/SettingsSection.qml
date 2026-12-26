@@ -13,9 +13,9 @@ ColumnLayout {
 
     spacing: 8
 
-    Text {
+    ContentText {
         visible: section.title !== ""
-        text: section.title
+        content: section.title
         font.pixelSize: 10
         font.weight: Font.DemiBold
         font.letterSpacing: Theme.labelSpacing
@@ -35,9 +35,9 @@ ColumnLayout {
             spacing: 12
         }
     }
-    Text {
+    ContentText {
         visible: section.note !== ""
-        text: section.note
+        content: section.note
         font.pixelSize: 11
         color: Theme.textFaint
         wrapMode: Text.Wrap

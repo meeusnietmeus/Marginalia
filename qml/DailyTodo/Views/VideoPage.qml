@@ -248,7 +248,7 @@ Item {
 
         contentItem: ColumnLayout {
             spacing: 14
-            DialogTitle { text: timePrompt.moving ? "Move to which moment?" : "Pin to which moment?" }
+            DialogTitle { content: timePrompt.moving ? "Move to which moment?" : "Pin to which moment?" }
             RowLayout {
                 spacing: 10
                 AppTextField {
@@ -258,7 +258,7 @@ Item {
                     onAccepted: timePrompt.confirm()
                 }
                 CapsLabel {
-                    text: timePrompt.typed >= 0 ? "= " + view.controller.timestampLabel(timePrompt.typed) : ""
+                    content: timePrompt.typed >= 0 ? "= " + view.controller.timestampLabel(timePrompt.typed) : ""
                 }
             }
             RowLayout {
@@ -413,7 +413,7 @@ Item {
                     visible: moment.gapHeight > 0
                     x: momentList.rulerX + 16
                     y: moment.gapHeight / 2 - height / 2 + 2
-                    text: moment.first || moment.gapHeight === 0 ? ""
+                    content: moment.first || moment.gapHeight === 0 ? ""
                           : view.gapLabel(moment.modelData.time - view.moments[moment.index - 1].time)
                     color: Theme.textFaint
                 }
@@ -465,7 +465,7 @@ Item {
                     CapsLabel {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: view.summary(moment.modelData)
+                        content: view.summary(moment.modelData)
                         color: moment.lit ? Theme.ringDone : Theme.textMuted
                     }
                     IconButton {
@@ -532,11 +532,11 @@ Item {
                     font.pixelSize: 24
                     color: Theme.textMuted
                 }
-                Text {
+                ContentText {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: "While you watch, press N to note something at a moment of the video, or Q to "
+                    content: "While you watch, press N to note something at a moment of the video, or Q to "
                           + "ask a question about it. Every moment shows up here, in order."
                     font.pixelSize: 13
                     color: Theme.textFaint
@@ -627,7 +627,7 @@ Item {
             visible: view.askForTime
             Layout.fillWidth: true
             elide: Text.ElideRight
-            text: boxTime.text.trim() === "" ? "type 1:05, 105 or 1h2m3s"
+            content: boxTime.text.trim() === "" ? "type 1:05, 105 or 1h2m3s"
                   : view.typedTime >= 0 ? "= " + view.controller.timestampLabel(view.typedTime)
                                         : "not a timestamp"
             color: boxTime.text.trim() !== "" && view.typedTime < 0 ? Theme.danger : Theme.textFaint

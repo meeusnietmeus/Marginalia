@@ -26,8 +26,8 @@ Button {
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 
-    contentItem: Text {
-        text: control.text
+    contentItem: ContentText {
+        content: control.text
         font: control.font
         color: control.textColor
         horizontalAlignment: Text.AlignHCenter

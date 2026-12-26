@@ -86,7 +86,7 @@ Item {
         visible: scrubber.moments.length > 0
         x: Math.min(scrubber.pad + scrubber.rulerWidth - width, scrubber.xOf(scrubber.lastTime) - width / 2)
         y: scrubber.lineY + 14
-        text: scrubber.moments.length > 0 ? scrubber.moments[scrubber.moments.length - 1].label : ""
+        content: scrubber.moments.length > 0 ? scrubber.moments[scrubber.moments.length - 1].label : ""
         color: Theme.textFaint
     }
 

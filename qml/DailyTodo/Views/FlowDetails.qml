@@ -56,17 +56,15 @@ Item {
     InputBlocker { enabled: card.editing; visible: card.editing }
     Surface { anchors.fill: parent; elevation: 2; radius: 14; edgeColor: card.editing ? Theme.hairlineStrong : Theme.hairline }
 
-    Text {
+    ContentText {
         id: reader
         visible: !card.editing
         x: 16
         y: 14
         width: parent.width - 32
-        text: card.n && !card.editing ? card.n.body : ""
-        textFormat: Text.MarkdownText
+        content: card.n && !card.editing ? card.n.body : ""
         wrapMode: Text.Wrap
         font.pixelSize: 13
-        lineHeight: 1.15
         color: Qt.alpha(Theme.text, 0.88)
     }
 
@@ -125,10 +123,10 @@ Item {
                 Keys.onEnterPressed: card.chart.closeDetails()
                 Keys.onEscapePressed: card.chart.closeDetails()
             }
-            Text {
+            ContentText {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, writer.width - pageField.width - 70)
-                text: card.chart.attachedTo >= 0 ? "of " + card.chart.attachedName : ""
+                content: card.chart.attachedTo >= 0 ? "of " + card.chart.attachedName : ""
                 elide: Text.ElideRight
                 font.pixelSize: 12
                 color: Theme.textFaint

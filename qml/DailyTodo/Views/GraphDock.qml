@@ -79,24 +79,22 @@ Item {
                         kind: result.modelData.kind
                         missing: result.modelData.missing
                     }
-                    Text {
+                    ContentText {
                         x: 36
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width - x - where.width - 18
-                        text: result.modelData.name
-                        textFormat: Text.PlainText
+                        content: result.modelData.name
                         elide: Text.ElideRight
                         font.pixelSize: 13
                         color: Theme.text
                     }
-                    Text {
+                    ContentText {
                         id: where
                         anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, 170)
-                        text: result.modelData.path
-                        textFormat: Text.PlainText
+                        content: result.modelData.path
                         elide: Text.ElideLeft
                         font.pixelSize: 11
                         color: dock.page.tint(result.modelData.color)
@@ -214,10 +212,10 @@ Item {
                                 "Hover a resource", "light up its links",
                                 "Drag (any mouse button)  ·  scroll", "move around  ·  zoom",
                                 "Esc, or click beside the cards", "show everything again"]
-                        Text {
+                        ContentText {
                             required property int index
                             required property string modelData
-                            text: modelData
+                            content: modelData
                             font.pixelSize: 12
                             color: index % 2 === 0 ? Theme.text : Theme.textMuted
                         }

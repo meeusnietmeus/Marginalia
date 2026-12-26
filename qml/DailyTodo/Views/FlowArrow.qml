@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import DailyTodo.Style
+import DailyTodo.Controls
 
 // One connection of a flowchart, drawn in world units inside the zoomed chart: an arrow (a soft
 // curve out of one side of a node into a side of another, with an optional label), a relation is
@@ -63,11 +64,10 @@ Item {
         radius: 11
         color: Theme.window
         border.color: arrow.selected ? Theme.ringDone : arrow.lit ? Theme.hairlineStrong : Theme.hairline
-        Text {
+        ContentText {
             id: labelText
             anchors.centerIn: parent
-            text: arrow.modelData.label
-            textFormat: Text.PlainText
+            content: arrow.modelData.label
             font.pixelSize: 12
             color: arrow.selected || arrow.lit ? Theme.text : Theme.textMuted
         }

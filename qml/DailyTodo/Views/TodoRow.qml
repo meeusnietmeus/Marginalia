@@ -85,7 +85,6 @@ RowLayout {
     ReferenceText {
         visible: !row.editing
         Layout.fillWidth: true
-        controller: row.controller
         source: row.todo.text
         font.pixelSize: 14
         font.weight: row.priority && !row.todo.done ? Font.DemiBold : Font.Normal

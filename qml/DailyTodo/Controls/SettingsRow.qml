@@ -19,16 +19,16 @@ RowLayout {
         spacing: 2
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignVCenter
-        Text {
-            text: row.label
+        ContentText {
+            content: row.label
             font.pixelSize: 13
             color: Theme.text
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
-        Text {
+        ContentText {
             visible: row.hint !== ""
-            text: row.hint
+            content: row.hint
             font.pixelSize: 11
             color: Theme.textFaint
             wrapMode: Text.Wrap

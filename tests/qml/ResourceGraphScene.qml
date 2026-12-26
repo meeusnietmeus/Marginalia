@@ -8,6 +8,7 @@ import DailyTodo.Views
 ApplicationWindow {
     id: root
     required property var controller
+    Binding { target: TextLayers; property: "engine"; value: root.controller }
     readonly property Item page: thePage
     property int menuFor: -1                 // the resource whose menu was asked for
     width: 1300

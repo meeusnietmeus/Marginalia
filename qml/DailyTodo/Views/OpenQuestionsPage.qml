@@ -89,7 +89,7 @@ Item {
             badge: String(view.oq.total)
         }
         CapsLabel {
-            text: "In " + resourceList.count + (resourceList.count === 1 ? " resource" : " resources")
+            content: "In " + resourceList.count + (resourceList.count === 1 ? " resource" : " resources")
             color: Theme.textFaint
         }
         AppTextField {
@@ -205,9 +205,9 @@ Item {
                     }
                 }
             }
-            Text {
+            ContentText {
                 Layout.fillWidth: true
-                text: resourceRow.name
+                content: resourceRow.name
                 elide: Text.ElideRight
                 font.pixelSize: 13
                 font.weight: resourceRow.selected ? Font.DemiBold : Font.Normal
@@ -257,7 +257,7 @@ Item {
                     text: main.single ? view.oq.selectedName : "All questions"
                 }
                 CapsLabel {
-                    text: view.oq.shownCount + (view.oq.shownCount === 1 ? " to answer" : " to answer")
+                    content: view.oq.shownCount + (view.oq.shownCount === 1 ? " to answer" : " to answer")
                           + (main.single ? "" : "  ·  most first")
                     color: Theme.textFaint
                 }
@@ -315,17 +315,17 @@ Item {
                         height: 18
                         kind: sectionHead.parts.kind
                     }
-                    Text {
+                    ContentText {
                         visible: !main.single
                         anchors.verticalCenter: parent.verticalCenter
-                        text: sectionHead.parts.name
+                        content: sectionHead.parts.name
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                         color: Theme.text
                     }
                     CapsLabel {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: (main.single ? "" : "·  ") + sectionHead.parts.label
+                        content: (main.single ? "" : "·  ") + sectionHead.parts.label
                     }
                 }
                 Rectangle {
@@ -384,7 +384,6 @@ Item {
                             visible: !card.editing
                             Layout.fillWidth: true
                             source: card.body
-                            controller: view.controller
                             font.pixelSize: 14
                             font.bold: true
                             baseColor: Theme.text
@@ -494,7 +493,7 @@ Item {
                 spacing: 12
                 CapsLabel {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Question " + (review.index + 1) + " of " + review.count
+                    content: "Question " + (review.index + 1) + " of " + review.count
                 }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
@@ -570,23 +569,22 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 8
                                 KindTile { anchors.verticalCenter: parent.verticalCenter; kind: slide.kind }
-                                Text {
+                                ContentText {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: slide.resourceName
+                                    content: slide.resourceName
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
                                     color: Theme.text
                                 }
                                 CapsLabel {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "·  " + slide.pageLabel
+                                    content: "·  " + slide.pageLabel
                                 }
                             }
                         }
                         ReferenceText {
                             Layout.fillWidth: true
                             source: slide.body
-                            controller: view.controller
                             font.family: Theme.serifFont
                             font.pixelSize: 24
                             baseColor: Theme.text

@@ -64,9 +64,9 @@ SideColumn {
                     sourceSize: Qt.size(14, 14)
                     color: Theme.accentText
                 }
-                Text {
+                ContentText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: library.showTags ? "New tag" : "New resource"
+                    content: library.showTags ? "New tag" : "New resource"
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
                     color: Theme.accentText
@@ -127,10 +127,10 @@ SideColumn {
                     sourceSize: Qt.size(14, 14)
                     color: tagFilterButton.selected > 0 ? Theme.accentHover : Theme.text
                 }
-                Text {
+                ContentText {
                     visible: tagFilterButton.selected > 0
                     anchors.verticalCenter: parent.verticalCenter
-                    text: tagFilterButton.selected
+                    content: tagFilterButton.selected
                     font.pixelSize: 12
                     font.bold: true
                     color: Theme.accentHover
@@ -178,13 +178,13 @@ SideColumn {
                                 checked: library.controller.resourceTagFilter.indexOf(tagRow.tagId) >= 0
                                 onToggled: library.controller.toggleResourceTag(tagRow.tagId)
                             }
-                            Text {
+                            ContentText {
                                 anchors.left: tagCheck.right
                                 anchors.leftMargin: 6
                                 anchors.right: parent.right
                                 anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: tagRow.name
+                                content: tagRow.name
                                 elide: Text.ElideRight
                                 font.pixelSize: 13
                                 color: Theme.text
@@ -244,9 +244,9 @@ SideColumn {
                     sourceSize: Qt.size(14, 14)
                     color: Theme.text
                 }
-                Text {
+                ContentText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: library.sortShort[library.controller.resourceSort]
+                    content: library.sortShort[library.controller.resourceSort]
                     font.pixelSize: 12
                     color: Theme.text
                 }
@@ -319,7 +319,7 @@ SideColumn {
                     CapsLabel {
                         visible: tagLine.childCount > 0
                         anchors.verticalCenter: parent.verticalCenter
-                        text: tagLine.childCount + (tagLine.childCount === 1 ? " sub-tag" : " sub-tags")
+                        content: tagLine.childCount + (tagLine.childCount === 1 ? " sub-tag" : " sub-tags")
                         color: Theme.textFaint
                     }
                 }
@@ -385,7 +385,7 @@ SideColumn {
     }
 
     // ---- empty states ----
-    Text {
+    ContentText {
         visible: !library.showTags && resourceGrid.count === 0
         opacity: library.contentOpacity
         anchors.fill: parent
@@ -393,7 +393,7 @@ SideColumn {
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
         wrapMode: Text.Wrap
-        text: library.controller.resourceTotal === 0 ? "No resources yet.\nCreate one to get started."
+        content: library.controller.resourceTotal === 0 ? "No resources yet.\nCreate one to get started."
                                                       : "No resources match."
         font.pixelSize: 18
         color: Theme.textMuted

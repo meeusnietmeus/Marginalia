@@ -1,4 +1,6 @@
 module DailyTodo.Controls
+singleton TextLayers 1.0 TextLayers.qml
+ContentText 1.0 ContentText.qml
 AppButton 1.0 AppButton.qml
 IconButton 1.0 IconButton.qml
 RowActionButton 1.0 RowActionButton.qml

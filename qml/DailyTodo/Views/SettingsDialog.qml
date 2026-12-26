@@ -77,8 +77,8 @@ AppDialog {
                             color: Theme.text
                             Layout.fillWidth: true
                         }
-                        Text {
-                            text: dialog.pdfScrollSpeed.toFixed(1) + "×"
+                        ContentText {
+                            content: dialog.pdfScrollSpeed.toFixed(1) + "×"
                             font.pixelSize: 13
                             font.bold: true
                             color: Theme.text

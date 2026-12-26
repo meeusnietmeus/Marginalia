@@ -56,14 +56,13 @@ Item {
             radius: 5
             color: card.ink
         }
-        Text {
+        ContentText {
             anchors.left: dot.right
             anchors.leftMargin: 11
             anchors.right: sortButton.visible ? sortButton.left : countLabel.left
             anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            text: card.name
-            textFormat: Text.PlainText
+            content: card.name
             elide: Text.ElideRight
             font.family: Theme.serifFont
             font.pixelSize: 19
@@ -78,12 +77,12 @@ Item {
             near: card.hovered
             hot: card.hovered && card.page.hoverSort
         }
-        Text {
+        ContentText {
             id: countLabel
             anchors.right: chevron.left
             anchors.rightMargin: 9
             anchors.verticalCenter: parent.verticalCenter
-            text: card.page.countText(card.count, card.byStatus)
+            content: card.page.countText(card.count, card.byStatus)
             font.pixelSize: 12
             color: Theme.textMuted
         }

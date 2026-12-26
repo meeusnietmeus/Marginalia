@@ -521,7 +521,7 @@ Item {
         // same place every time, so it doesn't wander off with every letter.
         const page = scroller.contentY === searchLeftAt ? 0 : currentPage
         typing.restart()
-        finder.run(searchBar.text, searchBar.wholeWord, page, Theme.warning)
+        finder.run(searchBar.text, searchBar.wholeWord, page)
     }
     function stepMatch(by) {
         typing.stop()
@@ -1033,12 +1033,12 @@ Item {
                                 sourceSize: Qt.size(14, 14)
                                 color: mark.here ? Theme.accentHover : Theme.textMuted
                             }
-                            Text {
+                            ContentText {
                                 visible: !mark.editing
                                 x: 30
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - x - markPage.width - 20
-                                text: mark.modelData.title
+                                content: mark.modelData.title
                                 elide: Text.ElideRight
                                 font.pixelSize: 13
                                 font.weight: mark.here ? Font.DemiBold : Font.Normal
@@ -1065,7 +1065,7 @@ Item {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "p. " + mark.modelData.page
+                                content: "p. " + mark.modelData.page
                                 color: Theme.textFaint
                             }
                             HoverHandler { id: markHover; cursorShape: Qt.PointingHandCursor }
@@ -1162,12 +1162,12 @@ Item {
                                 radius: 1.5
                                 color: Theme.highlightColor("green")
                             }
-                            Text {
+                            ContentText {
                                 id: abbrText
                                 x: 20
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - x - abbrPage.width - 20
-                                text: abbr.modelData.text.replace(/\s+/g, " ").trim()
+                                content: abbr.modelData.text.replace(/\s+/g, " ").trim()
                                 wrapMode: Text.Wrap
                                 maximumLineCount: 3
                                 elide: Text.ElideRight
@@ -1179,7 +1179,7 @@ Item {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "p. " + abbr.modelData.page
+                                content: "p. " + abbr.modelData.page
                                 color: Theme.textFaint
                             }
                             HoverHandler { id: abbrHover; cursorShape: Qt.PointingHandCursor }
@@ -1307,7 +1307,7 @@ Item {
                     CapsLabel {
                         visible: view.hasDocument
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "of " + view.pageCount
+                        content: "of " + view.pageCount
                     }
                 }
 
@@ -2044,8 +2044,8 @@ Item {
             width: Math.min(parent.width - 96, 520)
             spacing: 14
 
-            Text {
-                text: view.title
+            ContentText {
+                content: view.title
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
@@ -2056,7 +2056,7 @@ Item {
                 color: Theme.text
             }
             CapsLabel {
-                text: view.uri
+                content: view.uri
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideMiddle
@@ -2076,8 +2076,8 @@ Item {
                 implicitHeight: 1
                 color: Theme.hairline
             }
-            Text {
-                text: "This resource has no pages to scroll. Type a page number below to see the "
+            ContentText {
+                content: "This resource has no pages to scroll. Type a page number below to see the "
                       + "notes of that page; a new note asks for its page."
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
@@ -2214,7 +2214,6 @@ Item {
                             y: 10
                             width: parent.width - 24
                             source: view.slideInfo ? view.slideInfo.notes : ""
-                            controller: view.controller
                             font.pixelSize: 13
                             baseColor: Theme.text
                         }
@@ -2249,14 +2248,13 @@ Item {
                                 spacing: 4
                                 CapsLabel {
                                     width: parent.width
-                                    text: comment.modelData.author !== "" ? comment.modelData.author : "Comment"
+                                    content: comment.modelData.author !== "" ? comment.modelData.author : "Comment"
                                     elide: Text.ElideRight
                                     color: Theme.info
                                 }
                                 ReferenceText {
                                     width: parent.width
                                     source: comment.modelData.text
-                                    controller: view.controller
                                     font.pixelSize: 13
                                     baseColor: Theme.text
                                 }
@@ -2326,7 +2324,7 @@ Item {
                 spacing: view.readingSize * 0.8
 
                 CapsLabel {
-                    text: "Page " + (sheet.index + 1)
+                    content: "Page " + (sheet.index + 1)
                     color: view.tone.faint
                 }
                 Repeater {
@@ -2536,7 +2534,7 @@ Item {
             visible: !view.askForPage
             Layout.fillWidth: true
             elide: Text.ElideRight
-            text: view.editingNoteId >= 0 || view.boxGlobal ? ""
+            content: view.editingNoteId >= 0 || view.boxGlobal ? ""
                 : "Page " + (view.boxHighlightId >= 0 ? view.boxPage : view.currentPage)
         }
         Item { visible: view.askForPage; Layout.fillWidth: true }

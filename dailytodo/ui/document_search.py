@@ -21,7 +21,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QAbstractListModel, QEventLoop, QModelIndex, QObject, Qt, Signal, Slot
 
 from ..core.document_matches import Span, around, clean_with_places, find, fold_letters, merge_lines, pattern
-from ..core.text_match import marked_html
+from ..core.markdown import mark
 from ..storage.text_index import TextIndex
 
 REPORT_EVERY = 0.15  # seconds between reports while pages are being read
@@ -170,15 +170,14 @@ class MatchModel(QAbstractListModel):
         self._pages: list[tuple[int, list[Span]]] = []
         self._texts: dict[int, str] = {}
         self._before: list[int] = [0]  # how many matches there are before each page
-        self._colour = "#ffd23f"
 
-    def set_found(self, found: Found | None, colour: str) -> None:
+    def set_found(self, found: Found | None) -> None:
         before = [0]
         for _, spans in found.pages if found else ():
             before.append(before[-1] + len(spans))
         self.beginResetModel()
         self._pages, self._texts = (found.pages, found.texts) if found else ([], {})
-        self._before, self._colour = before, colour
+        self._before = before
         self.endResetModel()
 
     @property
@@ -222,7 +221,7 @@ class MatchModel(QAbstractListModel):
         if self.ROLES[role] == b"page":
             return page
         text, span = around(self._texts[page], self.span(index.row()))
-        return marked_html(text, [span], self._colour)
+        return mark(text, [span])
 
 
 class DocumentSearch(QObject):
@@ -239,7 +238,6 @@ class DocumentSearch(QObject):
         self._matches = MatchModel(self)
         self._found: Found | None = None
         self._number = 0
-        self._colour = ""
         self._from = (1, 0)  # the first match at or after this (page, place in its text) is the current one
         self._current = (0, 0)  # (page, which match on it); page 0: none
         self._marks: dict[int, tuple[str, list[list[list[float]]]]] = {}
@@ -305,15 +303,14 @@ class DocumentSearch(QObject):
         self.close()
         self.deleteLater()
 
-    @Slot(str, bool, int, str)
-    def run(self, text: str, whole_word: bool, page: int, colour: str) -> None:
+    @Slot(str, bool, int)
+    def run(self, text: str, whole_word: bool, page: int) -> None:
         """Look for ``text``. ``page``: the page the reader scrolled to since the last jump, or 0."""
         if self._running is None:
             return
         if page > 0:
             self._from = (page, 0)
         self._number += 1
-        self._colour = colour
         with self._wake:
             self._query = Query(self._number, text, whole_word, self._from[0])
             self._pages_wanted = []
@@ -363,7 +360,7 @@ class DocumentSearch(QObject):
         self._found = None
         self._current = (0, 0)
         self._marks, self._asked = {}, set()
-        self._matches.set_found(None, "")
+        self._matches.set_found(None)
         self.changed.emit()
         self.currentChanged.emit()
         self.marksReady.emit(0)
@@ -373,7 +370,7 @@ class DocumentSearch(QObject):
             return  # something else was typed since
         another = self._found is None or self._found.query.number != self._number
         self._found = found
-        self._matches.set_found(found, self._colour)
+        self._matches.set_found(found)
         if another:
             self._current = (0, 0)
             self._marks, self._asked = {}, set()

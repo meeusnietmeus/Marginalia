@@ -7,11 +7,12 @@ No Qt and no storage in here, so it is plain unit-testable logic.
 """
 from __future__ import annotations
 
-import html
 import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Iterable, Mapping, Sequence
+
+from .markdown import cut_at
 
 # how good a match is
 EXACT, PREFIX, INSIDE, NEAR, NEARER = 1.0, 0.8, 0.5, 0.25, 0.35
@@ -198,16 +199,9 @@ def snippet(text: str, stands_for: Mapping[str, Iterable[str]], literals: Sequen
     end = min(len(text), start + length)
     if end < len(text):
         end = max(text.rfind(" ", start, end), max((b for _, b in spans if b <= end), default=0), start + 1)
+    start = cut_at(text, start)  # (no half formulas)
+    end = max(cut_at(text, end), spans[first][1] if start else start + 1)
     head, tail = "… " if start else "", " …" if end < len(text) else ""
     shift = len(head) - start
     return (head + text[start:end] + tail,
             [(a + shift, b + shift) for a, b in spans if a >= start and b <= end])
-
-
-def marked_html(text: str, spans: Sequence[tuple[int, int]], colour: str) -> str:
-    """``text`` as styled text, with the matches in ``colour``."""
-    parts, at = [], 0
-    for start, end in spans:
-        parts += [html.escape(text[at:start]), f'<b><font color="{colour}">', html.escape(text[start:end]), "</font></b>"]
-        at = end
-    return "".join(parts) + html.escape(text[at:])

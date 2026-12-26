@@ -66,10 +66,10 @@ Item {
             sourceSize: Qt.size(12, 12)
             color: Theme.ringDone
         }
-        Text {
+        ContentText {
             id: label
             anchors.verticalCenter: parent.verticalCenter
-            text: pill.text
+            content: pill.text
             font.pixelSize: 12
             color: pill.selected ? Theme.text : Theme.textMuted
         }

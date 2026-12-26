@@ -125,14 +125,14 @@ Item {
             spacing: -1
             CapsLabel {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: Qt.locale("en_GB").toString(dial.day, "ddd")
+                content: Qt.locale("en_GB").toString(dial.day, "ddd")
                 font.pixelSize: 7
                 font.letterSpacing: 0.8
                 color: slice.isToday ? Theme.now : Theme.textFaint
             }
-            Text {
+            ContentText {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: dial.day.getDate()
+                content: dial.day.getDate()
                 font.pixelSize: slice.isToday ? 14 : 12
                 font.weight: Font.DemiBold
                 color: slice.isToday ? Theme.now : slice.isPast ? Theme.textMuted : Theme.text

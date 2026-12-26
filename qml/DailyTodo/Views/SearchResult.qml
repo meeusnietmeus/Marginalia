@@ -82,12 +82,11 @@ Item {
                 radius: 1.5
                 color: Theme.highlightBar(result.tint)
             }
-            Text {
+            ContentText {
                 id: aboutText
                 x: result.tint !== "" ? 10 : 0
                 width: parent.width - x
-                text: (result.kind === "answer" ? "Re: " : "") + result.about
-                textFormat: Text.PlainText
+                content: (result.kind === "answer" ? "Re: " : "") + result.about
                 elide: Text.ElideRight
                 font.pixelSize: 12
                 font.italic: true
@@ -104,12 +103,12 @@ Item {
                 radius: 1.5
                 color: Theme.highlightBar(result.tint)
             }
-            Text {
+            ContentText {
                 id: bodyText
                 x: result.marked ? 12 : 0
                 width: parent.width - x
-                text: result.body
-                textFormat: Text.StyledText
+                content: result.body
+                literal: result.kind === "text" && result.resourceKind !== "flowchart"
                 wrapMode: Text.Wrap
                 maximumLineCount: result.named ? 1 : 2
                 elide: Text.ElideRight
@@ -125,35 +124,34 @@ Item {
             CapsLabel {
                 id: kindLabel
                 visible: text !== ""
-                text: result.kind === "text" && result.resourceKind === "flowchart" ? "Node" : result.names[result.kind] || ""
+                content: result.kind === "text" && result.resourceKind === "flowchart" ? "Node" : result.names[result.kind] || ""
                 color: result.kindColor
             }
             CapsLabel {
                 id: statusLabel
                 visible: text !== "" && (result.kind === "question" || result.status === "done")
-                text: result.status
+                content: result.status
                 color: result.status === "open" ? Theme.warning : Theme.ringDone
             }
-            Text {
+            ContentText {
                 visible: text !== ""
                 width: Math.min(implicitWidth, Math.max(40, parent.width - kindLabel.width - placeLabel.width
                                 - (statusLabel.visible ? statusLabel.width + 8 : 0) - (moreLabel.visible ? moreLabel.width + 8 : 0) - 24))
                 anchors.verticalCenter: placeLabel.verticalCenter
-                text: result.kind === "resource" ? "" : result.kind === "tag" ? result.about : result.resource
-                textFormat: Text.PlainText
+                content: result.kind === "resource" ? "" : result.kind === "tag" ? result.about : result.resource
                 elide: Text.ElideRight
                 font.pixelSize: 12
                 color: Theme.textMuted
             }
             CapsLabel {
                 id: placeLabel
-                text: result.place
+                content: result.place
                 color: Theme.textFaint
             }
             CapsLabel {
                 id: moreLabel
                 visible: result.more > 0
-                text: "+ " + result.more + (result.more === 1 ? " more page" : " more pages")
+                content: "+ " + result.more + (result.more === 1 ? " more page" : " more pages")
                 color: moreHover.hovered ? Theme.text : Theme.accentHover
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                 ClickHandler { onTapped: result.moreClicked() }

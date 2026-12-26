@@ -12,7 +12,7 @@ from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtTest import QTest
 
 from dailytodo.formula_worker import FormulaWorker
-from dailytodo.math_images import cached_formula
+from dailytodo.math_images import cached_formula, render_formula
 from dailytodo.storage import SqliteTodoRepository
 from dailytodo.ui import TodoController
 
@@ -41,7 +41,7 @@ class FormulaWorkerTest(unittest.TestCase):
     def test_draws_into_the_cache_and_survives_a_bad_formula(self):
         worker = FormulaWorker(self.folder, self.done)
         self.addCleanup(worker._stop)
-        good, bad, unicode = ("x^2", "#ffffffff", 13.0), (r"\frac{", "#ffffffff", 13.0), ("é+α", "#000000", 13.0)
+        good, bad, unicode = ("x^2", "#ffffffff", 13.0, (3.5, 0)), (r"\frac{", "#ffffffff", 13.0, (3.5, 0)), ("é+α", "#000000", 13.0, (3.5, 0))
         self.assertIsNone(cached_formula(*good, self.folder))
         for formula in (bad, good, unicode):
             worker.draw(formula)
@@ -52,19 +52,29 @@ class FormulaWorkerTest(unittest.TestCase):
         self.assertIsNotNone(self.answers[unicode])
         self.assertEqual({p.suffix for p in self.folder.iterdir()}, {".png"})  # nothing half-written
 
+    def test_a_picture_can_be_as_high_as_the_line_it_is_on(self):
+        for latex, height in (("x", 18), (r"\frac{\frac{a}{b}}{\frac{c}{d}}", 0)):
+            drawn = render_formula(latex, "#ffffff", 13.0, (5.0, 18), self.folder)
+            if height:
+                self.assertEqual(drawn["height"], height)
+            else:
+                self.assertGreater(drawn["height"], 18)
+                self.assertEqual(drawn["height"] % 2, 0)  # as much above the line as below it
+            self.assertEqual(drawn["width"], round(drawn["width"]))
+
     def test_starts_again_after_it_died_or_went_idle(self):
         worker = FormulaWorker(self.folder, self.done, idle_seconds=0.2)
         self.addCleanup(worker._stop)
-        worker.draw(("a", "#000000", 13.0))
+        worker.draw(("a", "#000000", 13.0, (3.5, 0)))
         self.wait_for(1)
         for _ in range(100):
             if worker._process is None:
                 break
             threading.Event().wait(0.1)
         self.assertIsNone(worker._process)
-        worker.draw(("b", "#000000", 13.0))
+        worker.draw(("b", "#000000", 13.0, (3.5, 0)))
         self.wait_for(2)
-        self.assertIsNotNone(self.answers[("b", "#000000", 13.0)])
+        self.assertIsNotNone(self.answers[("b", "#000000", 13.0, (3.5, 0))])
 
     def test_a_text_shows_the_formula_as_typed_until_it_is_drawn(self):
         app = QGuiApplication.instance() or QGuiApplication([])
@@ -74,9 +84,16 @@ class FormulaWorkerTest(unittest.TestCase):
             engine = QQmlEngine()
             engine.addImportPath(str(ROOT / "qml"))
             component = QQmlComponent(engine)
-            component.setData(b"import DailyTodo.Views\nReferenceText { width: 400 }", QUrl())
+            component.setData(b"""import QtQuick
+import DailyTodo.Controls
+import DailyTodo.Views
+ReferenceText {
+    property var given
+    width: 400
+    Binding { target: TextLayers; property: "engine"; value: given }
+}""", QUrl())
             text = component.createWithInitialProperties(
-                {"controller": ctl, "source": r"so $x^2$ but $\frac{$"})
+                {"given": ctl, "source": r"so $x^2$ but $\frac{$"})
             self.assertIsNotNone(text, component.errorString())
             self.assertIn("$x^2$", text.property("text"))
             for _ in range(600):

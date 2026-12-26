@@ -15,7 +15,7 @@ import re
 from typing import Callable, Sequence
 
 from .links import split_links
-from .markdown import style_pieces
+from .markdown import MARK, split_marks, style_pieces
 
 ACTIVATORS = {"@": "resource", "!": "tag"}
 _SYMBOL = {kind: symbol for symbol, kind in ACTIVATORS.items()}
@@ -35,7 +35,7 @@ def sanitize_name(name: str) -> str:
 
 def segments(stored: str, name_of: NameOf) -> list[dict]:
     """Split stored text into pieces: {"type": "text" | "link" | "resource" | "tag", "text", "id",
-    "missing", "url", "bold", "italic"} (a link is ``[name](address)`` or a bare web address;
+    "missing", "url", "bold", "italic", "heading"} (a link is ``[name](address)`` or a bare web address;
     bold / italic / bullets come from ``markdown.style_pieces``, which also drops their markers).
 
     A reference to something that no longer exists keeps its saved name and is marked missing.
@@ -60,7 +60,22 @@ def segments(stored: str, name_of: NameOf) -> list[dict]:
         position = match.end()
     if position < len(stored):
         pieces += _text_pieces(stored[position:])
-    return style_pieces(pieces)
+    pieces = [inner for piece in style_pieces(pieces) for inner in _inside(piece)]
+    return split_marks(pieces) if MARK in stored else pieces
+
+
+def _inside(piece: dict) -> list[dict]:
+    """A name can have markup of its own (``Why $x^2$ matters``): the pieces of a reference or link, each
+    still leading to the same place. "first" and "last" tell where it begins and ends, "inner" what
+    a piece of it is."""
+    if piece["type"] not in ("resource", "tag", "link"):
+        return [piece]
+    parts = style_pieces([{"type": "text", "text": piece["text"], "id": -1, "missing": False, "url": ""}])
+    return [
+        {**piece, "text": part["text"], "inner": part["type"], "bold": piece["bold"] or part["bold"],
+         "italic": piece["italic"] or part["italic"], "first": i == 0, "last": i == len(parts) - 1}
+        for i, part in enumerate(parts)
+    ]
 
 
 def _text_pieces(text: str) -> list[dict]:

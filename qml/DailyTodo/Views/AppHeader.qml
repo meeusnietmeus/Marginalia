@@ -173,8 +173,8 @@ ToolBar {
                     anchors.rightMargin: 4
                     spacing: 4
 
-                    Text {
-                        text: tab.title
+                    ContentText {
+                        content: tab.title
                         font.pixelSize: 12
                         color: tab.current ? Theme.text : Theme.textMuted
                         elide: Text.ElideRight

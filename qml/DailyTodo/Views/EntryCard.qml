@@ -105,7 +105,6 @@ Item {
         y: content.y
         width: content.width
         source: card.body
-        controller: card.controller
         font.pixelSize: 13
         font.bold: card.isQuestion
         baseColor: card.isAnswer ? Qt.lighter(Theme.textMuted, 1.15) : Theme.text

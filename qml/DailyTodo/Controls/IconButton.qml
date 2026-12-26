@@ -27,11 +27,11 @@ AppButton {
         }
         // The text is only set when it is needed: laying out a symbol the UI font lacks (✓, ✕)
         // loads a fallback font, which costs many megabytes even if the text is never shown.
-        Text {
+        ContentText {
             readonly property bool needed: icon.status === Image.Error || icon.status === Image.Null
             anchors.centerIn: parent
             visible: needed
-            text: needed ? control.fallbackText : ""
+            content: needed ? control.fallbackText : ""
             font.pixelSize: 16
             font.bold: true
             color: control.textColor

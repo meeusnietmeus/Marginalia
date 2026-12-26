@@ -25,8 +25,8 @@ ComboBox {
         radius: height / 2
         focused: control.activeFocus || control.popup.visible
     }
-    contentItem: Text {
-        text: control.displayText
+    contentItem: ContentText {
+        content: control.displayText
         font: control.font
         color: Theme.text
         verticalAlignment: Text.AlignVCenter
@@ -53,8 +53,8 @@ ComboBox {
         topPadding: 0
         bottomPadding: 0
         highlighted: control.highlightedIndex === index
-        contentItem: Text {
-            text: typeof option.modelData === "object" ? option.modelData[control.textRole] : option.modelData
+        contentItem: ContentText {
+            content: typeof option.modelData === "object" ? option.modelData[control.textRole] : option.modelData
             font.pixelSize: 13
             font.bold: option.index === control.currentIndex
             color: Theme.text

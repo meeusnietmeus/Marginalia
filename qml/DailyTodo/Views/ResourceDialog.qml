@@ -163,7 +163,7 @@ AppDialog {
 
         RowLayout {
             DialogTitle {
-                text: dialog.editing ? "Edit resource" : "New resource"
+                content: dialog.editing ? "Edit resource" : "New resource"
                 Layout.fillWidth: true
             }
             IconButton {
@@ -250,12 +250,12 @@ AppDialog {
                 implicitHeight: Theme.controlHeight
                 radius: height / 2
 
-                Text {
+                ContentText {
                     anchors.fill: parent
                     anchors.leftMargin: 14
                     anchors.rightMargin: 14
                     verticalAlignment: Text.AlignVCenter
-                    text: dialog.path !== "" ? dialog.path : "No file chosen"
+                    content: dialog.path !== "" ? dialog.path : "No file chosen"
                     elide: Text.ElideMiddle
                     font.pixelSize: 14
                     color: dialog.path !== "" ? Theme.text : Theme.textFaint
@@ -313,8 +313,8 @@ AppDialog {
                     font.pixelSize: 13
                     color: Theme.text
                 }
-                Label {
-                    text: dialog.workspaceFolder
+                ContentText {
+                    content: dialog.workspaceFolder
                     elide: Text.ElideMiddle
                     font.pixelSize: 11
                     color: Theme.textFaint
@@ -388,9 +388,9 @@ AppDialog {
                     sourceSize: Qt.size(14, 14)
                     color: Theme.danger
                 }
-                Label {
+                ContentText {
                     visible: dialog.lookupState === "failed"
-                    text: dialog.lookupError
+                    content: dialog.lookupError
                     font.pixelSize: 12
                     color: Theme.danger
                 }

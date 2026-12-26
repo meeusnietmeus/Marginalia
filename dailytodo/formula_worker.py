@@ -21,7 +21,7 @@ from .math_images import render_formula
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 IDLE_SECONDS = 60.0
 
-Formula = tuple[str, str, float]  # latex, colour, pixel size
+Formula = tuple[str, str, float, tuple[float, int]]  # latex, colour, pixel size, line (see math_images.py)
 
 
 class FormulaWorker:
@@ -93,9 +93,9 @@ class FormulaWorker:
 
 def serve(folder: Path) -> None:
     """The helper process: answer requests until the input ends."""
-    for line in sys.stdin:
-        latex, colour, pixel_size = json.loads(line)
-        print(json.dumps(render_formula(latex, colour, pixel_size, folder)), flush=True)
+    for request in sys.stdin:
+        latex, colour, pixel_size, line = json.loads(request)
+        print(json.dumps(render_formula(latex, colour, pixel_size, line, folder)), flush=True)
 
 
 if __name__ == "__main__":

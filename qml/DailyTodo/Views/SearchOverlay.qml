@@ -71,7 +71,7 @@ Item {
     }
     function run() {
         openWhenFound = false
-        search.run(field.text, filter, media, wholeWord, Theme.warning)
+        search.run(field.text, filter, media, wholeWord)
     }
     function setFilter(key) {
         if (key === filter) return
@@ -342,7 +342,7 @@ Item {
                 width: bar.width - 36
                 elide: Text.ElideRight
                 color: Theme.textFaint
-                text: {
+                content: {
                     if (list.count === 0) return ""
                     if (overlay.typed)
                         return overlay.search.near ? "Includes words that look like what you typed" : ""
@@ -382,7 +382,7 @@ Item {
                 y: chips.y + chips.height + Math.min(90, content.height * 0.1)
                 width: bar.width
                 spacing: 10
-                Text {
+                ContentText {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
@@ -391,19 +391,18 @@ Item {
                     font.family: Theme.serifFont
                     font.pixelSize: 22
                     color: Theme.textMuted
-                    textFormat: Text.PlainText
-                    text: overlay.typed ? "Nothing found for “" + field.text.trim() + "”"
+                    content: overlay.typed ? "Nothing found for “" + field.text.trim() + "”"
                         : overlay.filter === "documents" ? "Search the text of your documents"
                         : overlay.filter === "all" ? "Type to search" : "Nothing here yet"
                 }
-                Text {
+                ContentText {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
                     visible: text !== ""
                     font.pixelSize: 13
                     color: Theme.textFaint
-                    text: !overlay.typed ? (overlay.filter === "all" ? "Notes, questions, highlights, documents, resources and todos" : "")
+                    content: !overlay.typed ? (overlay.filter === "all" ? "Notes, questions, highlights, documents, resources and todos" : "")
                         : overlay.search.documentsLeft > 0 ? "Some documents are still being read, so there may be more in a moment."
                         : ""
                 }
@@ -457,7 +456,7 @@ Item {
                     font.letterSpacing: 0.4
                     font.pixelSize: 11
                     color: Theme.textMuted
-                    text: "Reading " + overlay.search.documentsLeft
+                    content: "Reading " + overlay.search.documentsLeft
                           + (overlay.search.documentsLeft === 1 ? " document..." : " documents...")
                 }
             }

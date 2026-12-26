@@ -164,8 +164,8 @@ AppDialog {
                 spacing: 8
                 Layout.fillWidth: true
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.hairline }
-                Label {
-                    text: dialog.moveInfo.ok === true
+                ContentText {
+                    content: dialog.moveInfo.ok === true
                           ? "Move the workspace folder to " + dialog.newFolder + "? "
                             + dialog.moveInfo.count + (dialog.moveInfo.count === 1 ? " file is" : " files are")
                             + " moved there and their links updated"

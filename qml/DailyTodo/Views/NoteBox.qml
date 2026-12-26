@@ -105,7 +105,7 @@ GlassPanel {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideLeft
-            text: box.hint
+            content: box.hint
             color: Theme.textFaint
             font.letterSpacing: 0.6
         }

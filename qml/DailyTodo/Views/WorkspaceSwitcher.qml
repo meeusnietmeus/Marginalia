@@ -27,8 +27,8 @@ AppButton {
 
     contentItem: RowLayout {
         spacing: 6
-        Text {
-            text: control.current
+        ContentText {
+            content: control.current
             font.pixelSize: control.compact ? 13 : 14
             font.bold: true
             color: control.textColor
@@ -83,8 +83,8 @@ AppButton {
 
             HoverHandler { cursorShape: Qt.PointingHandCursor }
 
-            contentItem: Text {
-                text: createItem.text
+            contentItem: ContentText {
+                content: createItem.text
                 font.pixelSize: 13
                 color: Theme.accentHover
                 verticalAlignment: Text.AlignVCenter

@@ -36,9 +36,9 @@ Row {
         height: controls.height
         color: pressed ? pressedColor : hovered ? hoverColor : "transparent"
 
-        Text {
+        ContentText {
             anchors.centerIn: parent
-            text: button.glyph
+            content: button.glyph
             font.family: controls.iconFont
             font.pixelSize: 10
             color: button.hovered || button.pressed ? button.hoverGlyph : Theme.text

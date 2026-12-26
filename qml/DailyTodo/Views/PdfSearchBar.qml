@@ -172,17 +172,17 @@ Item {
                     x: 10
                     width: 46
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "p. " + row.page
+                    content: "p. " + row.page
                     color: row.isCurrent ? Theme.textMuted : Theme.textFaint
                 }
-                Text {
+                ContentText {
                     anchors.left: pageLabel.right
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: -1
-                    text: row.line
-                    textFormat: Text.StyledText
+                    content: row.line
+                    literal: true
                     maximumLineCount: 1
                     elide: Text.ElideRight
                     font.pixelSize: 13

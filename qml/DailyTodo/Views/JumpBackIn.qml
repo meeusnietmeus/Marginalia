@@ -88,16 +88,16 @@ Item {
                 Column {
                     Layout.fillWidth: true
                     spacing: 2
-                    Text {
+                    ContentText {
                         width: parent.width
-                        text: row.modelData.name
+                        content: row.modelData.name
                         elide: Text.ElideRight
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                         color: Theme.text
                     }
                     CapsLabel {
-                        text: "Opened " + row.modelData.when
+                        content: "Opened " + row.modelData.when
                         color: Theme.textFaint
                     }
                 }
