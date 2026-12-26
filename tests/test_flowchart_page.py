@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PySide6.QtCore import QMetaObject, QPoint, QPointF, Qt, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QEvent, QMetaObject, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QGuiApplication, QMouseEvent
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -361,6 +361,41 @@ class FlowchartPageTest(unittest.TestCase):
         QTest.qWait(150)
         self.assertFalse(self.page.property("menuOpen"))
         self.assertGreater(self.page.property("panX"), 180)
+
+    def test_shift_and_the_left_button_move_the_view(self):
+        self.open([node("a", 60, 100), node("b", 600, 100)], [section("s", 0, 20, 400, 300)])
+        before = self.saved()
+        home = self.page.property("panX"), self.page.property("panY")
+        shift, none = Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.NoModifier
+
+        def send(kind, at, buttons, mods):
+            button = LEFT if kind != QEvent.Type.MouseMove else Qt.MouseButton.NoButton
+            QGuiApplication.sendEvent(self.win, QMouseEvent(kind, QPointF(at), QPointF(at), button, buttons, mods))
+            QTest.qWait(8)
+
+        # from the grid, a node, a section's title, a section's edge, a dot of a node
+        for x, y in ((500, 400), (160, 124), (300, 38), (400, 200), (600, 124)):
+            for let_go in (False, True):
+                self.page.setProperty("panX", home[0])
+                self.page.setProperty("panY", home[1])
+                view = home
+                a = self.at(x, y)
+                QTest.mouseMove(self.win, a)
+                QTest.qWait(20)
+                send(QEvent.Type.MouseButtonPress, a, LEFT, shift)
+                for k in range(1, 13):
+                    send(QEvent.Type.MouseMove, a + QPoint(5 * k, -4 * k), LEFT, none if let_go and k > 8 else shift)
+                self.assertTrue(self.page.property("panning"), (x, y, let_go))
+                send(QEvent.Type.MouseButtonRelease, a + QPoint(60, -48), Qt.MouseButton.NoButton, shift)
+                self.assertFalse(self.page.property("panning"))
+                with self.subTest(start=(x, y), let_go=let_go):
+                    self.assertAlmostEqual(self.page.property("panX") - view[0], 60, delta=12)
+                    self.assertAlmostEqual(self.page.property("panY") - view[1], -48, delta=12)
+                    self.assertEqual(self.page.property("selectionCount"), 0)
+        self.assertEqual(self.saved(), before)
+        self.click(160, 124)                     # a click with Shift still adds to the selection
+        self.click(700, 124, mods=shift)
+        self.assertEqual(self.page.property("selectionCount"), 2)
 
     def test_select_with_a_box_and_delete(self):
         self.open([node("a", 0, 0), node("b", 0, 100), node("c", 500, 400)])

@@ -92,6 +92,7 @@ Item {
     property string hiddenKey: "{}"
     property string hoverNode: ""
     property string hoverEdge: ""
+    readonly property bool panning: buttonPan.active || shiftPan.active
     property bool dragging: false            // nodes are being moved or resized
 
     // ---- the document it is attached to ----
@@ -1409,7 +1410,7 @@ Item {
     property var nearLists: ({})             // the lists it is somewhere on (id -> true): show "Add item"
     property string nearListsKey: "{}"
     function look(sx, sy) {
-        if (dragging || linkFrom !== "" || boxSelect.active || panning.active) { hoverEdge = ""; return }
+        if (dragging || linkFrom !== "" || boxSelect.active || panning) { hoverEdge = ""; return }
         const p = toWorld(sx, sy)
         const on = nodeAtWorld(p, 0, "", false)
         nearNode = on !== "" ? on : nodeAtWorld(p, 20, "", false)
@@ -1450,13 +1451,11 @@ Item {
         clip: true
         visible: view.loaded
 
-        // the middle or right button moves the view around
-        DragHandler {
-            id: panning
+        // the middle or right button moves the view around (and Shift with the left one: see the end)
+        component Panner: DragHandler {
             property real startX: 0
             property real startY: 0
             target: null
-            acceptedButtons: Qt.MiddleButton | Qt.RightButton
             cursorShape: Qt.ClosedHandCursor
             onActiveChanged: if (active) { flight.stop(); startX = view.panX; startY = view.panY }
             onTranslationChanged: if (active) {
@@ -1464,6 +1463,7 @@ Item {
                 view.panY = startY + translation.y
             }
         }
+        Panner { id: buttonPan; acceptedButtons: Qt.MiddleButton | Qt.RightButton }
         WheelHandler {
             onWheel: (event) => view.zoomAt(point.position, Math.pow(1.0009, event.angleDelta.y))
         }
@@ -1481,7 +1481,7 @@ Item {
             property real y1: 0
             onActiveChanged: if (active) {
                 view.takeKeys()
-                const add = centroid.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)
+                const add = centroid.modifiers & Qt.ControlModifier
                 base = add ? Object.keys(view.selection) : []
                 sectionBase = add ? Object.keys(view.sectionSelection) : []
                 x0 = x1 = centroid.pressPosition.x
@@ -1682,6 +1682,19 @@ Item {
             color: Qt.alpha(Theme.ringDone, 0.08)
             border.color: Qt.alpha(Theme.ringDone, 0.6)
         }
+
+        // Shift and the left button move the view too, for a trackpad. On top of everything and not
+        // giving way, so that it also works from a node or a section; clicks go through to them.
+        Item {
+            anchors.fill: parent
+            Panner {
+                id: shiftPan
+                enabled: view.editingNode === "" || view.hoverNode !== view.editingNode    // (selecting text there)
+                acceptedButtons: Qt.LeftButton
+                acceptedModifiers: active ? buttonPan.acceptedModifiers : Qt.ShiftModifier   // (letting go of Shift doesn't end it)
+                grabPermissions: PointerHandler.CanTakeOverFromAnything
+            }
+        }
     }
 
     // drawing a section: the page takes one drag (a click makes one of a usual size)
@@ -1769,7 +1782,7 @@ Item {
         id: details
         chart: view
         readingId: !view.dragging && view.linkFrom === "" && view.editingNode === "" && !view.menuOpen
-                   && !boxSelect.active && !panning.active ? view.peekNode : ""
+                   && !boxSelect.active && !panning ? view.peekNode : ""
     }
     property string peekNode: ""
     onHoverNodeChanged: {
