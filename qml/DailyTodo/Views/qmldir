@@ -78,6 +78,7 @@ MomentScrubber 1.0 MomentScrubber.qml
 ResourceActions 1.0 ResourceActions.qml
 LazyPage 1.0 LazyPage.qml
 TagPicker 1.0 TagPicker.qml
+MoveFileRow 1.0 MoveFileRow.qml
 TabSwitcher 1.0 TabSwitcher.qml
 Dock 1.0 Dock.qml
 DockTool 1.0 DockTool.qml

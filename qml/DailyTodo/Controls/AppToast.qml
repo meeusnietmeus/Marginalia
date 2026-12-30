@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import DailyTodo.Style
 
 // Short message that fades in, then out again after `duration` ms. Call show("...").

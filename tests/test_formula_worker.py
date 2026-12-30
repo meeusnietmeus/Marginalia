@@ -78,9 +78,9 @@ class FormulaWorkerTest(unittest.TestCase):
 
     def test_a_text_shows_the_formula_as_typed_until_it_is_drawn(self):
         app = QGuiApplication.instance() or QGuiApplication([])
-        with mock.patch("dailytodo.ui.todo_controller._math_folder", return_value=self.folder):
+        with mock.patch("dailytodo.ui.todo_controller._cache_folder", return_value=self.folder):
             ctl = TodoController(SqliteTodoRepository(":memory:"), data_dir=self.folder)
-            self.addCleanup(ctl._formula_worker._stop)
+            self.addCleanup(ctl._formulas.worker._stop)
             engine = QQmlEngine()
             engine.addImportPath(str(ROOT / "qml"))
             component = QQmlComponent(engine)

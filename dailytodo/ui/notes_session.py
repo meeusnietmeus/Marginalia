@@ -13,8 +13,8 @@ from ..core import (
     HighlightId,
     Note,
     NoteId,
-    Rect,
     ResourceId,
+    counted,
     timeline_groups,
 )
 from ..core.references import referenced_resource_ids
@@ -60,7 +60,7 @@ def _delete_message(snapshot: list[Note]) -> str:
     note = snapshot[0]
     if note.is_question:
         answers = len(snapshot) - 1
-        return "Question deleted" if answers == 0 else f"Question and {answers} answer{'s' if answers > 1 else ''} deleted"
+        return "Question deleted" if answers == 0 else f"Question and {counted(answers, 'answer')} deleted"
     return "Answer deleted" if note.parent_id is not None else "Note deleted"
 
 
@@ -214,9 +214,7 @@ class NotesSession(QObject):
         self._timer.stop()
         self._load_highlights()
         self._load_bookmarks()
-        self._load()
-        self._load_global()
-        self._load_connections()
+        self._reload_notes()
 
     # --------------------------------------------------------------- writing
     @Slot(str, bool)
@@ -260,19 +258,9 @@ class NotesSession(QObject):
         except RepositoryError as exc:
             self.error.emit(f"Couldn't delete: {exc}")
             return
-        if not snapshot or not self._write(lambda: self._repo.delete_note(note_id), "delete"):
-            return
-        if self._undo_sink is not None:
-            self._undo_sink(_delete_message(snapshot), lambda: self._restore(snapshot))
-
-    def _restore(self, snapshot: list[Note]) -> None:
-        self._repo.restore_notes(snapshot)
-        try:
-            self._load()
-            self._load_global()
-            self._load_connections()
-        except RuntimeError:
-            pass  # the tab was closed in the meantime; the notes are back in the database
+        if snapshot and self._write(lambda: self._repo.delete_note(note_id), "delete"):
+            self._offer_undo(
+                _delete_message(snapshot), lambda: self._repo.restore_notes(snapshot), self._reload_notes)
 
     @Slot(int)
     def moveToGlobal(self, note_id: NoteId) -> None:
@@ -303,7 +291,7 @@ class NotesSession(QObject):
 
     @Slot(int, str)
     def setHighlightColor(self, highlight_id: HighlightId, color: str) -> None:
-        self._write_all(lambda: self._repo.set_highlight_color(highlight_id, color), "recolour")
+        self._write(lambda: self._repo.set_highlight_color(highlight_id, color), "recolour", self._reload_highlights)
 
     @Slot("QVariantList", result="QVariantList")
     def boundingRects(self, polygons: list) -> list:
@@ -327,18 +315,9 @@ class NotesSession(QObject):
         except RepositoryError as exc:
             self.error.emit(f"Couldn't remove the highlight: {exc}")
             return
-        self._refresh_all()
-        if self._undo_sink is not None:
-            self._undo_sink(
-                "Highlight removed", lambda: self._restore_highlight(highlight, note_ids)
-            )
-
-    def _restore_highlight(self, highlight: Highlight, note_ids: list[NoteId]) -> None:
-        self._repo.restore_highlight(highlight, note_ids)
-        try:
-            self._refresh_all()
-        except RuntimeError:
-            pass  # the tab was closed in the meantime; the highlight is back in the database
+        self._reload_highlights()
+        self._offer_undo("Highlight removed", lambda: self._repo.restore_highlight(highlight, note_ids),
+                         self._reload_highlights)
 
     # ------------------------------------------------------------- bookmarks
     @Slot(int, str, result=int)
@@ -354,12 +333,8 @@ class NotesSession(QObject):
 
     @Slot(int, str)
     def renameBookmark(self, bookmark_id: BookmarkId, title: str) -> None:
-        try:
-            self._repo.rename_bookmark(bookmark_id, title)
-        except (RepositoryError, ValueError) as exc:
-            self.error.emit(f"Couldn't rename the bookmark: {exc}")
-            return
-        self._load_bookmarks()
+        self._write(lambda: self._repo.rename_bookmark(bookmark_id, title), "rename the bookmark",
+                    self._load_bookmarks)
 
     @Slot(int)
     def deleteBookmark(self, bookmark_id: BookmarkId) -> None:
@@ -367,21 +342,10 @@ class NotesSession(QObject):
         bookmark = next((b for b in self._bookmarks if b.id == bookmark_id), None)
         if bookmark is None:
             return
-        try:
-            self._repo.delete_bookmark(bookmark_id)
-        except RepositoryError as exc:
-            self.error.emit(f"Couldn't remove the bookmark: {exc}")
-            return
-        self._load_bookmarks()
-        if self._undo_sink is not None:
-            self._undo_sink("Bookmark removed", lambda: self._restore_bookmark(bookmark))
-
-    def _restore_bookmark(self, bookmark: Bookmark) -> None:
-        self._repo.restore_bookmark(bookmark)
-        try:
-            self._load_bookmarks()
-        except RuntimeError:
-            pass  # the tab was closed in the meantime; the bookmark is back in the database
+        if self._write(lambda: self._repo.delete_bookmark(bookmark_id), "remove the bookmark",
+                       self._load_bookmarks):
+            self._offer_undo("Bookmark removed", lambda: self._repo.restore_bookmark(bookmark),
+                             self._load_bookmarks)
 
     def _load_bookmarks(self) -> None:
         try:
@@ -394,11 +358,11 @@ class NotesSession(QObject):
     @Slot(int, int)
     def linkNote(self, note_id: NoteId, highlight_id: HighlightId) -> None:
         """Tie a local note or question to a highlight on its page."""
-        self._write_all(lambda: self._repo.set_note_highlight(note_id, highlight_id), "link")
+        self._write(lambda: self._repo.set_note_highlight(note_id, highlight_id), "link", self._reload_highlights)
 
     @Slot(int)
     def unlinkNote(self, note_id: NoteId) -> None:
-        self._write_all(lambda: self._repo.set_note_highlight(note_id, None), "unlink")
+        self._write(lambda: self._repo.set_note_highlight(note_id, None), "unlink", self._reload_highlights)
 
     @Slot()
     def dispose(self) -> None:
@@ -428,30 +392,39 @@ class NotesSession(QObject):
             "save",
         )
 
-    def _write(self, action, verb: str) -> bool:
-        """Run a repository write, report a failure, then reload. True when it was saved."""
+    def _write(self, action: Callable[[], object], verb: str, reload: Callable[[], None] | None = None) -> bool:
+        """Run a repository write, report a failure, then reload (the notes, unless given). True
+        when it was saved."""
         try:
             action()
-        except RepositoryError as exc:
+        except (RepositoryError, ValueError) as exc:  # ValueError: a bookmark without a title
             self.error.emit(f"Couldn't {verb}: {exc}")
             return False
+        (reload or self._reload_notes)()
+        return True
+
+    def _offer_undo(self, message: str, restore: Callable[[], object], reload: Callable[[], None]) -> None:
+        if self._undo_sink is None:
+            return
+
+        def undo() -> None:
+            restore()
+            try:
+                reload()
+            except RuntimeError:
+                pass  # the tab was closed in the meantime; it is back in the database
+
+        self._undo_sink(message, undo)
+
+    def _reload_notes(self) -> None:
         self._load()
         self._load_global()
         self._load_connections()
-        return True
 
     def _quotes(self) -> dict[int, Highlight]:
         return {h.id: h for h in self._highlights}
 
-    def _write_all(self, action, verb: str) -> None:
-        try:
-            action()
-        except RepositoryError as exc:
-            self.error.emit(f"Couldn't {verb}: {exc}")
-            return
-        self._refresh_all()
-
-    def _refresh_all(self) -> None:
+    def _reload_highlights(self) -> None:
         self._load_highlights()
         self._load()
         self._load_global()
@@ -551,9 +524,3 @@ class NotesSession(QObject):
         if connections != self._connections:
             self._connections = connections
             self.connectionsChanged.emit()
-
-    @Slot()
-    def refreshConnections(self) -> None:
-        """Look again (a resource may have been renamed or deleted since)."""
-        self._load_connections()
-        self._load_links()

@@ -20,7 +20,7 @@ from .models import (
     WorkspaceId,
 )
 from .bulk_import import DUPLICATE, ImportItem, plan_import
-from .folder_move import BACKUPS, folder_problem, plan_folder_move
+from .folder_move import BACKUPS, FolderMovePlan, folder_problem, plan_folder_move
 from .notes import with_question_mark
 from .todo_sort import SORT_CREATED, SORT_MODES, SORT_PRIORITY, SORT_TAGS, leading_tag, sort_todos
 from .resource_graph import (
@@ -106,6 +106,7 @@ from .resources import (
     suggest_name,
     time_ago,
 )
+from .wording import counted
 
 __all__ = [
     "DUPLICATE",
@@ -114,6 +115,8 @@ __all__ = [
     "BACKUPS",
     "folder_problem",
     "plan_folder_move",
+    "FolderMovePlan",
+    "counted",
     "SORT_CREATED",
     "SORT_MODES",
     "SORT_PRIORITY",

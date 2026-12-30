@@ -11,8 +11,8 @@ import DailyTodo.Style
 //   +---------------------------+
 //
 // Edit and Delete are always in the top section (editTriggered / deleteTriggered). More icon
-// buttons go in front of them with `topBefore` or behind them with `topAfter` (MenuIconButtons);
-// ordinary entries (AppMenuItem) are simply declared as children and form the bottom section.
+// buttons go in front of them with `topBefore` (MenuIconButtons); ordinary entries (AppMenuItem)
+// are simply declared as children and form the bottom section.
 // The separator only shows when there is a bottom section.
 //
 //   CrudMenu {
@@ -27,7 +27,6 @@ AppMenu {
     property bool canEdit: true
     property bool canDelete: true
     property alias topBefore: before.data
-    property alias topAfter: after.data
 
     signal editTriggered()
     signal deleteTriggered()
@@ -58,7 +57,6 @@ AppMenu {
                 tint: Theme.danger
                 onTriggered: menu.deleteTriggered()
             }
-            RowLayout { id: after; spacing: 4; Layout.fillWidth: children.length > 0 }
         }
     }
 

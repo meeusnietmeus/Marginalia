@@ -81,7 +81,7 @@ AppDialog {
                 id: parentButton
                 Layout.fillWidth: true
                 text: dialog.parentId >= 0 ? dialog.parentPath : "None (a top-level tag)"
-                onClicked: parentMenu.popup(0, height + 4)
+                onClicked: parentMenu.toggleBelow(parentButton)
 
                 AppMenu {
                     id: parentMenu

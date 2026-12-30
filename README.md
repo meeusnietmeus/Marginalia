@@ -27,6 +27,7 @@ dailytodo/
   window_chrome.py           the app's header as the Windows title bar (Qt + Win32, no app logic)
   powerpoint.py              .pptx/.ppt -> PDF through PowerPoint (COM, via powerpoint_export.ps1)
   titles.py, thumbnails.py   fetching a web page's title / a video's preview picture
+  helper_process.py          starting, asking and ending a helper process (for the two below)
   math_images.py             $formulas$ as pictures (matplotlib), cached in a folder
   formula_worker.py          draws them in a helper process, so the window never waits for it
   text_worker.py             reads the text of documents for the search, in a helper process too
@@ -39,20 +40,24 @@ dailytodo/
   storage/                   persistence, no Qt
     base.py                  TodoRepository contract, BackupCapable, RepositoryError
     sqlite_repository.py     SQLite implementation (the central data)
+    schema.py                its tables, and how those of older versions become them
     text_index.py            the index of the text inside documents, in a file of its own
     client_state.py          per-machine UI state in its own SQLite file (last page, settings)
     factory.py               build_repository(): the one place that picks the storage
     backup.py, text_export.py
   ui/                        the Qt bridge
     keyed_list_model.py      reusable diffing list model over dataclass rows (+ one model per list)
-    todo_controller.py       the object QML talks to (slots, models, notify / undo)
+    todo_controller.py       the object QML talks to (slots, models, notify / undo); hands work to:
+      preferences.py           the settings of this machine (client_state.py, without the errors)
+      presentations.py         the PDF and the notes of a presentation, made by PowerPoint in the background
+      formula_pictures.py      formulas as pictures, drawn in the background
+      file_moves.py            moving files so that it can be undone
     notes_session.py         the notes and highlights of one open tab
     open_questions.py        state of the "Open questions" page
-    resource_graph.py       state of the "Resource graph" page: what is folded, and where the cards, rows
+    resource_graph.py        state of the "Resource graph" page: what is folded, and where the cards, rows
                              and links go (the data is prepared on a worker thread, see
                              core/resource_graph.py)
     document_search.py       Ctrl+F in a PDF, on a thread of its own as well
-    formula_pictures.py      hands the pictures of formulas to labels
     workspace_search.py      state of the search overlay; the searching happens on a thread of its own
 qml/
   Main.qml                   window shell: fixed pages, resource tabs, toasts
@@ -69,6 +74,26 @@ Pages other than the Overview are made the first time they are shown, which keep
 Opening a resource always goes through `TodoController.openResourceById` / `openResourceAtPage`:
 the controller decides which tab it gets (PDF, presentation, video, flowchart or notes tab) and tells
 `Main.qml` with `pdfRequested`, `videoRequested`, `flowchartRequested` or `notesRequested`.
+
+## Keeping it quick
+
+Scrolling a list makes its rows, so what a row makes decides how smooth it is (on battery most of all).
+
+- **Make things when they are needed.** Whatever only shows after a click or a hover (a menu, an editor,
+  a tooltip, a dialog) goes in a `Controls/Lazy.qml`, which makes it on the first `get()`.
+- **Draw with a shader** what would take many items or an offscreen layer: `Ruler`, `ProgressOutline` and
+  the fade of a `SideColumn` are each one quad. The sources are in `Views/shaders/`; after changing one,
+  compile it again (`pyside6-qsb` comes with PySide6):
+
+  ```
+  pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o x.frag.qsb x.frag
+  ```
+- **Name only fonts that exist.** A family that isn't installed, or a character Segoe UI doesn't have,
+  makes Qt search all fonts once, which takes some 300 ms. Use an icon instead of a special character.
+- **The database is not the slow part** (it answers in some tens of milliseconds at startup), so there are
+  no loading placeholders. What takes long (PowerPoint, formulas, reading documents, searching) runs in a
+  helper process or on a thread.
+- `tests/test_todo_rows.py` and `tests/test_document_page.py` check that rows and pages stay this lazy.
 
 ## Search
 
@@ -131,8 +156,8 @@ a PDF's or presentation's tab (the flowchart button at the bottom left: it lists
 that document and makes a new one, attached to it), or add any `.canvas` file as a new resource
 and attach it with the link button next to the flowchart's title.
 
-Click the title to rename the flowchart. There is no separate edit mode. Double-click the grid for a node and type its title in the card;
-Enter ends it, Tab goes on with a connected node. A dot on a node's side makes a connected node when
+Click the title to rename the flowchart. There is no separate edit mode. Double-click the grid for a
+node and type its title in the card; Enter ends it, Tab goes on with a connected node. A dot on a node's side makes a connected node when
 clicked and an arrow when dragged; an arrow keeps the sides it was drawn between when its nodes move
 (drag one of its ends to change them, or right-click for "Straighten arrows"). Under a list there is
 an "Add item"; Enter in a new item goes on to the next one, a node dropped there joins the list, and
@@ -159,17 +184,11 @@ To have an AI make one: the sparkles menu (or the buttons on an empty chart) cop
 explains the format; give it to a chat together with the document, copy the answer, and use
 "Replace with the AI's answer (paste)".
 
-The tab has two modes. **View**: drag with the middle mouse button to move around, scroll to
-zoom, hover a node to read its body; under a node with arrows going out, a button folds away
-what they lead to (and shows it again; right-click it to show only the next level, or everything). **Edit**, also: double-click the grid for a node ("New
-note" for a note), drag nodes around (they snap to the grid), drag from one of the green dots on a
-node's sides to another node for an arrow (or to empty space for a new, connected node), drag a
-box on the grid or Ctrl+click to select several (drag one to move them all; **Level** lines up
-their tops; Del removes them), click a node or arrow to change it in the panel on the right (an
-arrow can be switched to a list item there, or all of a node's children at once; drag a list item
-to reorder its list),
-Ctrl+Z / Ctrl+Shift+Z undo and redo. Every change is written to the file a moment later; the file
-is read again whenever the tab is shown, so changes made elsewhere come through.
+Drag with the right or middle mouse button (or Shift and the left one) to move around, scroll to zoom,
+hover a node to read its body. Under a node with arrows going out, a button folds away what they lead to
+and shows it again; the node's right-click menu can also show only the next level, or everything. Every
+change is written to the file a moment later; the file is read again whenever the tab is shown, so changes made
+elsewhere come through.
 
 ## Notes from YouTube (browser extension)
 
@@ -180,8 +199,7 @@ created, the box opens the same way. A video in another workspace switches to th
 
 Set it up once:
 
-1. `powershell -ExecutionPolicy Bypass -File .
-egister_protocol.ps1` teaches Windows that
+1. `powershell -ExecutionPolicy Bypass -File .\register_protocol.ps1` teaches Windows that
    `marginalia://` links open the app (your user only; `-Unregister` undoes it; run it again after
    moving the folder).
 2. In Chrome: `chrome://extensions`, turn on *Developer mode*, *Load unpacked*, pick the
@@ -208,11 +226,14 @@ brings the running window to the front instead of opening a second one.
 - **Look and feel:** everything visual is in `qml/DailyTodo/Style/Theme.qml`. Depth comes from
   two controls used everywhere: `Controls/Surface.qml` (a raised panel: gradient, light top edge,
   soft shadow; cards, menus, dialogs) and `Controls/Well.qml` (an inset field with a focus ring).
-  Reuse the shared pieces rather than styling one by hand: `AppDialog` + `DialogTitle` (every
-  modal), `QuietCard` (an entry in a list), `GlassPanel` (a box floating over the page),
+  Reuse the shared pieces rather than styling one by hand: `AppDialog` + `DialogHeader` +
+  `DialogButtons` (every modal), `AppPopup` (a small panel at a button), `AppMenu` (`toggleBelow`: the
+  menu of a button), `QuietCard` (an entry in a list), `GlassPanel` (a box floating over the page),
   `SectionTitle` (a serif heading with an optional count), `EntryCard` (a note, question or
   answer, on every notes page), `NoteBox` (the box notes are written in) and `GlobalNotes`
-  (a resource's global notes and Q&A, on the PDF and video tabs), `ResourceActions` (a
+  (a resource's global notes and Q&A, on the PDF and video tabs), `EntryMenu` (the right-click menu of a
+  note or question), `Dock` + `DockTool` (the toolbar of a canvas: flowchart and Resource graph),
+  `DocumentTool` (a button of a document's tab and the panel it opens), `ResourceActions` (a
   resource's right-click menu and its edit / delete dialogs: one instance in `Main.qml`, handed
   to the library, "Jump back in" and the resource tabs), `NumberField` and `LazyPage` (a page that
   unloads itself 5 minutes after it was left: Resource graph and Open questions).

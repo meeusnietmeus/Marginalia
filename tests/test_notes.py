@@ -1,5 +1,4 @@
 import unittest
-from datetime import date
 
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QGuiApplication

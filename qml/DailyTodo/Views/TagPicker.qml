@@ -10,7 +10,7 @@ import DailyTodo.Controls
 // at the chosen ones. Up / Down and Enter pick from it, Backspace in the empty field takes the last
 // chip off, and a name that matches no tag can be made into one right there.
 //
-// It doesn't keep the choice itself: give it `selected` (tag ids) and act on toggleRequested(id).
+// It doesn't keep the choice itself: give it `selected` (tag ids) and act on picked(tagIds).
 Item {
     id: picker
 
@@ -18,7 +18,11 @@ Item {
     property var selected: []                 // tag ids
     property int workspaceId: -1              // whose tags (-1: the open workspace's)
 
-    signal toggleRequested(int tagId)
+    signal picked(var tagIds)                 // what the choice should be now
+
+    function toggle(id) {
+        picked(selected.indexOf(id) >= 0 ? selected.filter(t => t !== id) : selected.concat([id]))
+    }
 
     readonly property string query: input.text.trim()
     property var allTags: []                  // every tag, in tree order: {id, name, depth, path, family}
@@ -46,9 +50,9 @@ Item {
                                        : controller.createTagIn(workspaceId, row.name)
             if (id < 0) return
             reload()
-            toggleRequested(id)
+            toggle(id)
         } else {
-            toggleRequested(row.id)
+            toggle(row.id)
         }
         input.text = ""
         input.forceActiveFocus()
@@ -134,7 +138,7 @@ Item {
                         text: "×"
                         font.pixelSize: 14
                         textColor: Theme.textMuted
-                        onClicked: picker.toggleRequested(chip.tagId)
+                        onClicked: picker.toggle(chip.tagId)
                     }
                 }
             }
@@ -176,7 +180,7 @@ Item {
                             event.accepted = true      // not the dialog's "Create"
                         }
                     } else if (event.key === Qt.Key_Backspace && text === "" && picker.selected.length > 0) {
-                        picker.toggleRequested(picker.selected[picker.selected.length - 1])
+                        picker.toggle(picker.selected[picker.selected.length - 1])
                         event.accepted = true
                     } else if (event.key === Qt.Key_Escape && (text !== "" || dropdown.opened)) {
                         text = ""

@@ -10,15 +10,14 @@ from __future__ import annotations
 
 import json
 import queue
-import subprocess
 import sys
 import threading
 from pathlib import Path
 from typing import Callable
 
+from .helper_process import HelperProcess
 from .math_images import render_formula
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
 IDLE_SECONDS = 60.0
 
 Formula = tuple[str, str, float, tuple[float, int]]  # latex, colour, pixel size, line (see math_images.py)
@@ -35,7 +34,7 @@ class FormulaWorker:
         self._idle_seconds = idle_seconds
         self._queue: queue.Queue[Formula] = queue.Queue()
         self._thread: threading.Thread | None = None
-        self._process: subprocess.Popen | None = None
+        self._process: HelperProcess | None = None
 
     def draw(self, formula: Formula) -> None:
         self._queue.put(formula)
@@ -63,32 +62,13 @@ class FormulaWorker:
 
     def _ask(self, formula: Formula) -> dict | None:
         if self._process is None:
-            flags = 0
-            if sys.platform == "win32":  # no console window, and the app itself goes first
-                flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
-            self._process = subprocess.Popen(
-                [sys.executable, "-m", "dailytodo.formula_worker", str(self._folder)],
-                cwd=PROJECT_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, text=True, encoding="utf-8", creationflags=flags,
-            )
-        self._process.stdin.write(json.dumps(formula) + "\n")
-        self._process.stdin.flush()
-        return json.loads(self._process.stdout.readline())  # (nothing, when it died: a ValueError)
+            self._process = HelperProcess("dailytodo.formula_worker", self._folder)
+        return json.loads(self._process.ask(formula))  # (nothing, when it died: a ValueError)
 
     def _stop(self) -> None:
         process, self._process = self._process, None
-        if process is None:
-            return
-        try:
-            process.stdin.close()  # the end of its input ends it
-        except OSError:
-            pass
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        process.stdout.close()
+        if process is not None:
+            process.end(patience=5)
 
 
 def serve(folder: Path) -> None:

@@ -116,7 +116,7 @@ class OpenQuestionsTest(unittest.TestCase):
         a = self.ask(self.alpha, 7)
         g = self.ask(self.alpha, None)
         self.oq.refresh()
-        self.assertEqual((self.oq.pageOf(a.id), self.oq.pageOf(g.id)), (7, 0))
+        self.assertEqual({q.id: q.page for q in self.oq.questions.rows}, {a.id: 7, g.id: None})
 
     def test_open_at_page_goes_to_the_notes_tab_for_non_pdfs(self):
         pdf_tabs, notes_tabs = [], []

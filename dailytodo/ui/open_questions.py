@@ -120,11 +120,6 @@ class OpenQuestions(QObject):
         return card.name if card else ""
 
     @Property(bool, notify=selectionChanged)
-    def selectedIsVideo(self) -> bool:
-        card = self._cards().get(self._selected)
-        return card is not None and card.kind == "video"
-
-    @Property(bool, notify=selectionChanged)
     def selectedCanOpen(self) -> bool:
         """The selected resource is still there (a file that was deleted is not): a question can
         be shown in its tab, the PDF at its page or a notes / video tab at its position."""
@@ -190,12 +185,6 @@ class OpenQuestions(QObject):
             return
         self._undo_sink("Question deleted", lambda: self._restore(snapshot))
 
-    @Slot(int, result=int)
-    def pageOf(self, question_id: NoteId) -> int:
-        """The page of a question, or 0 when it is about the whole resource."""
-        question = next((q for q in self._all if q.id == question_id), None)
-        return question.page or 0 if question else 0
-
     # ------------------------------------------------------------- internals
     def _restore(self, snapshot: list[Note]) -> None:
         self._repo.restore_notes(snapshot)
@@ -230,5 +219,6 @@ class OpenQuestions(QObject):
             video = card.kind == "video"
             for n in order_for_resource(self._all, rid):
                 label = page_label(n.page, video)
-                rows.append(OpenQuestion(n.id, n.page, n.body, label, rid, card.name, card.kind, f"{rid}|{label}|{card.kind}|{card.name}"))
+                section = f"{rid}|{label}|{card.kind}|{card.name}"
+                rows.append(OpenQuestion(n.id, n.page, n.body, label, rid, card.name, card.kind, section))
         self._questions.set_rows(rows)

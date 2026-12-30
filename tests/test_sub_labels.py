@@ -91,7 +91,7 @@ class LabelStorageTest(unittest.TestCase):
         self.assertEqual(linear.id, self.repo.list_tags(self.ws)[0].id)
 
     def test_an_old_database_gets_the_column(self):
-        import sqlite3, tempfile, os
+        import tempfile, os
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "old.db")
             repo = SqliteTodoRepository(path)
@@ -228,7 +228,6 @@ class TagColorTest(unittest.TestCase):
         self.assertEqual({a.name: a.color for a in graph.areas}, {"Maths": 6, "Algebra": 6})
 
     def test_the_controller_keeps_colours(self):
-        from datetime import date
         from PySide6.QtGui import QGuiApplication
         from dailytodo.storage import SqliteTodoRepository
         from dailytodo.ui import TodoController

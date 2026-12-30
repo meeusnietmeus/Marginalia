@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import DailyTodo.Style
 import DailyTodo.Controls
 
@@ -22,7 +21,6 @@ Item {
         return s ? s.tint : ""
     }
     readonly property bool listEdge: !!edge && chart.isListEdge(edge)
-    readonly property bool coloursOpen: colours.visible
 
     width: row.implicitWidth + 8
     height: 36

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Controls.impl  // IconImage
 import DailyTodo.Style
 import DailyTodo.Controls
@@ -246,13 +245,12 @@ SideColumn {
                     color: Theme.text
                 }
             }
-            onClicked: sortMenu.open ? sortMenu.item.close() : sortMenu.get().popup(sortButton, 0, height + 4)
+            onClicked: sortMenu.get().toggleBelow(sortButton)
 
             Lazy {
                 id: sortMenu
                 readonly property bool open: item !== null && item.opened
                 sourceComponent: AppMenu {
-                    x: sortButton.width - width
                     Repeater {
                         model: ["recent", "name", "added"]
                         AppMenuItem {

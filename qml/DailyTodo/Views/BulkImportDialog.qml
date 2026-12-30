@@ -50,10 +50,6 @@ AppDialog {
         importable = n
         outside = out
     }
-    function toggleTag(id) {
-        const i = selectedTags.indexOf(id)
-        selectedTags = i >= 0 ? selectedTags.filter(t => t !== id) : selectedTags.concat([id])
-    }
     function doImport() {
         const items = []
         for (let i = 0; i < rows.count; i++) {
@@ -286,34 +282,16 @@ AppDialog {
                 Layout.fillWidth: true
                 controller: dialog.controller
                 selected: dialog.selectedTags
-                onToggleRequested: (tagId) => dialog.toggleTag(tagId)
+                onPicked: (tagIds) => dialog.selectedTags = tagIds
             }
         }
-        RowLayout {
+        MoveFileRow {
             visible: dialog.hasRows && dialog.outside > 0
-            spacing: 8
             Layout.fillWidth: true
-            AppCheckBox {
-                checked: dialog.moveFile
-                onToggled: dialog.moveFile = checked
-            }
-            ColumnLayout {
-                spacing: 1
-                Layout.fillWidth: true
-                ContentText {
-                    content: "Move " + dialog.outside + (dialog.outside === 1 ? " file" : " files") + " to the workspace folder"
-                    font.pixelSize: 13
-                    color: Theme.text
-                }
-                ContentText {
-                    content: dialog.workspaceFolder
-                    elide: Text.ElideMiddle
-                    font.pixelSize: 11
-                    color: Theme.textFaint
-                    Layout.fillWidth: true
-                }
-            }
-            ClickHandler { onTapped: dialog.moveFile = !dialog.moveFile }
+            text: "Move " + dialog.outside + (dialog.outside === 1 ? " file" : " files") + " to the workspace folder"
+            folder: dialog.workspaceFolder
+            on: dialog.moveFile
+            onSwitched: (on) => dialog.moveFile = on
         }
 
         DialogButtons {

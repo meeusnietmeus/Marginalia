@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import DailyTodo.Style
 import DailyTodo.Controls

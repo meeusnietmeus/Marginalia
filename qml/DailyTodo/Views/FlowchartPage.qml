@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Shapes
 import DailyTodo.Style
 import DailyTodo.Controls
@@ -1958,7 +1957,7 @@ Item {
                 textColor: hovered || active ? Theme.text : Theme.textMuted
                 onClicked: {
                     attachMenu.choices = view.controller.documentChoices()
-                    attachMenu.popup(attachButton, 0, attachButton.height + 6)
+                    attachMenu.toggleBelow(attachButton, 6)
                 }
                 AppToolTip {
                     text: view.attachedTo >= 0 ? "Attach it to another document" : "Attach it to a document"
@@ -1978,7 +1977,7 @@ Item {
         iconSource: Theme.iconSparkles
         active: moreMenu.visible
         textColor: hovered || active ? Theme.text : Theme.textMuted
-        onClicked: moreMenu.visible ? moreMenu.close() : moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height + 8)
+        onClicked: moreMenu.toggleBelow(moreButton, 8, true)
         AppToolTip { text: "Make it with AI, and the file"; shown: moreButton.hovered && !moreMenu.visible }
     }
 

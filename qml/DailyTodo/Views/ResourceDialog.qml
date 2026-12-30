@@ -55,11 +55,6 @@ AppDialog {
         nameField.text = current === "" ? "" : controller.suggestName(current)
     }
 
-    function toggleTag(id) {
-        const i = selectedTags.indexOf(id)
-        selectedTags = i >= 0 ? selectedTags.filter(t => t !== id) : selectedTags.concat([id])
-    }
-
     readonly property bool pathMissing: mode === "file" && path !== "" && !controller.pathExists(path)
     readonly property string linkText: linkField.text.trim()
     readonly property string uri: mode === "link" ? linkText : path
@@ -267,31 +262,13 @@ AppDialog {
         }
 
         // A file from somewhere else: offer to bring it into the workspace's folder.
-        RowLayout {
+        MoveFileRow {
             visible: dialog.offerMove
-            spacing: 8
             Layout.fillWidth: true
-            AppCheckBox {
-                checked: dialog.moveFile
-                onToggled: dialog.moveFile = checked
-            }
-            ColumnLayout {
-                spacing: 1
-                Layout.fillWidth: true
-                Label {
-                    text: "Move the file to the workspace folder"
-                    font.pixelSize: 13
-                    color: Theme.text
-                }
-                ContentText {
-                    content: dialog.workspaceFolder
-                    elide: Text.ElideMiddle
-                    font.pixelSize: 11
-                    color: Theme.textFaint
-                    Layout.fillWidth: true
-                }
-            }
-            ClickHandler { onTapped: dialog.moveFile = !dialog.moveFile }
+            text: "Move the file to the workspace folder"
+            folder: dialog.workspaceFolder
+            on: dialog.moveFile
+            onSwitched: (on) => dialog.moveFile = on
         }
 
         // The file isn't where the resource says it is.
@@ -324,7 +301,7 @@ AppDialog {
                 controller: dialog.controller
                 workspaceId: dialog.chooseWorkspace ? dialog.workspaceId : -1
                 selected: dialog.selectedTags
-                onToggleRequested: (tagId) => dialog.toggleTag(tagId)
+                onPicked: (tagIds) => dialog.selectedTags = tagIds
             }
         }
 

@@ -4,8 +4,9 @@ import DailyTodo.Style
 import DailyTodo.Controls
 
 // One connection of a flowchart, drawn in world units inside the zoomed chart: an arrow (a soft
-// curve out of one side of a node into a side of another, with an optional label), a relation is
-// dashed with an open head), or, for a list item, the bracket line from its list's node. `chart` is the FlowchartPage, which has the geometry.
+// curve out of one side of a node into a side of another, with an optional label; a relation is
+// dashed, with an open head) or, for a list item, the bracket line from its list's node. `chart` is
+// the FlowchartPage, which has the geometry.
 Item {
     id: arrow
 

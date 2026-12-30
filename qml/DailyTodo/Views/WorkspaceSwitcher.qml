@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Controls.impl  // IconImage
 import QtQuick.Layouts
 import DailyTodo.Style

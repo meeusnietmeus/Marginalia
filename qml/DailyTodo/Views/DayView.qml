@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import DailyTodo.Style
 import DailyTodo.Controls
 

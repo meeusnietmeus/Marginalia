@@ -1,6 +1,4 @@
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Effects
 import QtQuick.Shapes
 import DailyTodo.Style
 import DailyTodo.Controls

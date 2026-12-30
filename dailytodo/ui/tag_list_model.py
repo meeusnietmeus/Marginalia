@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from ..core import LabelRow
 from .keyed_list_model import KeyedListModel

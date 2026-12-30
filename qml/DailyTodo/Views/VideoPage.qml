@@ -511,7 +511,7 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.margins: 12
-        anchors.topMargin: 18
+        anchors.topMargin: 12
         width: view.sideWidth
         session: view.session
         emptyNotes: "Notes about the whole video, not one moment: choose Global in the box"

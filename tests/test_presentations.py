@@ -1,7 +1,6 @@
 import os
 import subprocess
 import tempfile
-import threading
 import unittest
 import zipfile
 from pathlib import Path
@@ -202,7 +201,7 @@ class PresentationFlowTest(unittest.TestCase):
     def settle(self):
         for _ in range(40):
             wait(50)
-            if not self.ctl._exporting:
+            if not self.ctl._presentations.exporting:
                 break
         wait(50)
 
@@ -335,7 +334,7 @@ class OldFormatTest(unittest.TestCase):
     def settle(self):
         for _ in range(40):
             wait(50)
-            if not self.ctl._converting:
+            if not self.ctl._presentations.converting:
                 break
         wait(50)
 

@@ -9,7 +9,7 @@ from typing import Callable, Iterator, Sequence
 
 from ..core.notes import with_question_mark
 from ..core.references import referenced_resource_ids
-from ..core.resources import STATUSES, is_flowchart, suggest_name
+from ..core.resources import STATUSES, is_flowchart
 from ..core.search_index import SearchRows
 from ..core.models import (
     DEFAULT_HIGHLIGHT_COLOR,
@@ -31,139 +31,7 @@ from ..core.models import (
     WorkspaceId,
 )
 from .base import RepositoryError, TodoRepository
-
-DEFAULT_WORKSPACES = ("Personal", "Work", "Side projects")  # seeded into an empty database
-
-WORKSPACES_SCHEMA = """
-CREATE TABLE IF NOT EXISTS workspaces (
-    id   INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT    NOT NULL UNIQUE
-);
-"""
-
-
-def _create_todos(table: str) -> str:
-    return f"""
-CREATE TABLE {table} (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    text         TEXT    NOT NULL,
-    is_completed INTEGER NOT NULL DEFAULT 0 CHECK (is_completed IN (0, 1)),
-    date         TEXT,                       -- ISO format: YYYY-MM-DD; NULL = backlog
-    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    priority     INTEGER NOT NULL DEFAULT 0 CHECK (priority IN (0, 1)),
-    in_progress  INTEGER NOT NULL DEFAULT 0 CHECK (in_progress IN (0, 1))
-);
-"""
-
-
-RESOURCES_SCHEMA = """
-CREATE TABLE IF NOT EXISTS resources (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    name         TEXT    NOT NULL CHECK (length(trim(name)) > 0),
-    uri          TEXT    NOT NULL,           -- web link, custom protocol, or absolute file path
-    created_at   TEXT    NOT NULL,           -- ISO 8601, UTC
-    last_used_at TEXT    NOT NULL,           -- ISO 8601, UTC; for "most recently used" ordering
-    status       TEXT    NOT NULL DEFAULT 'unopened',  -- unopened | opened | in_progress | finished
-    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    -- a flowchart: the document it is about (its content is in its own file, see core/flowchart.py)
-    attached_to  INTEGER REFERENCES resources(id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS idx_resources_workspace ON resources(workspace_id);
-"""
-
-TAGS_SCHEMA = """
-CREATE TABLE IF NOT EXISTS tags (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    name         TEXT    NOT NULL,
-    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    -- the tag this one is a sub-tag of; if that tag goes, its sub-tags move up (see delete_tag)
-    parent_id    INTEGER REFERENCES tags(id) ON DELETE SET NULL,
-    -- a top-level tag's colour, an index into the palette (NULL: automatic)
-    color        INTEGER,
-    UNIQUE (workspace_id, name)
-);
-CREATE TABLE IF NOT EXISTS resource_tags (
-    resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
-    tag_id      INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    PRIMARY KEY (resource_id, tag_id)
-);
-CREATE INDEX IF NOT EXISTS idx_resource_tags_tag ON resource_tags(tag_id);
-"""
-
-HIGHLIGHTS_SCHEMA = """
-CREATE TABLE IF NOT EXISTS highlights (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
-    page        INTEGER NOT NULL CHECK (page > 0),          -- 1-based
-    text        TEXT    NOT NULL,                            -- the highlighted words, for quoting
-    rects       TEXT    NOT NULL,                            -- JSON [[x, y, w, h], ...] in PDF points
-    created_at  TEXT    NOT NULL,                            -- ISO 8601, UTC
-    color       TEXT    NOT NULL DEFAULT 'yellow'            -- see HIGHLIGHT_COLORS
-);
-CREATE INDEX IF NOT EXISTS idx_highlights_resource ON highlights(resource_id, page);
-"""
-
-BOOKMARKS_SCHEMA = """
-CREATE TABLE IF NOT EXISTS bookmarks (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
-    page        INTEGER NOT NULL CHECK (page > 0),          -- 1-based
-    title       TEXT    NOT NULL CHECK (length(trim(title)) > 0),
-    created_at  TEXT    NOT NULL                             -- ISO 8601, UTC
-);
-CREATE INDEX IF NOT EXISTS idx_bookmarks_resource ON bookmarks(resource_id, page);
-"""
-
-NOTES_SCHEMA = """
-CREATE TABLE IF NOT EXISTS notes (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    resource_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
-    page        INTEGER CHECK (page IS NULL OR page > 0),   -- 1-based; NULL = whole resource
-    body        TEXT    NOT NULL CHECK (length(trim(body)) > 0),
-    is_question INTEGER NOT NULL DEFAULT 0 CHECK (is_question IN (0, 1)),
-    -- an answer is a note whose parent is a question; deleting the question deletes its answers
-    parent_id   INTEGER REFERENCES notes(id) ON DELETE CASCADE,
-    created_at  TEXT    NOT NULL,            -- ISO 8601, UTC
-    updated_at  TEXT    NOT NULL,            -- ISO 8601, UTC
-    -- the highlighted passage this note is about; removing the highlight keeps the note
-    highlight_id INTEGER REFERENCES highlights(id) ON DELETE SET NULL,
-    CHECK (NOT (is_question = 1 AND parent_id IS NOT NULL))     -- answers are not questions
-);
-CREATE INDEX IF NOT EXISTS idx_notes_resource_page ON notes(resource_id, page);
-"""
-
-# Which resource mentions which (forward references only: x -> y when a note of x mentions y; y
-# does not get x -> y back). Kept up to date whenever the notes of x are written, so the graph
-# of a resource never has to read the notes themselves.
-LINKS_SCHEMA = """
-CREATE TABLE IF NOT EXISTS resource_links (
-    source_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
-    target_id INTEGER NOT NULL REFERENCES resources(id) ON DELETE CASCADE,
-    PRIMARY KEY (source_id, target_id),                  -- a mention counts once
-    CHECK (source_id <> target_id)
-);
-CREATE INDEX IF NOT EXISTS idx_resource_links_target ON resource_links(target_id);
-"""
-
-NOTES_PARENT_INDEX = "CREATE INDEX IF NOT EXISTS idx_notes_parent ON notes(parent_id);"
-
-TODOS_INDEX = "CREATE INDEX IF NOT EXISTS idx_todos_workspace_date ON todos(workspace_id, date);"
-
-# Databases from before workspaces existed: every todo moves into the first default workspace.
-# (SQLite can't add a NOT NULL foreign key column in place, so the table is rebuilt.)
-MIGRATE_TODOS = f"""
-BEGIN;
-INSERT OR IGNORE INTO workspaces (name) VALUES ('{DEFAULT_WORKSPACES[0]}');
-{_create_todos("todos_new")}
-INSERT INTO todos_new (id, text, is_completed, date, workspace_id)
-    SELECT id, text, is_completed, date,
-           (SELECT id FROM workspaces WHERE name = '{DEFAULT_WORKSPACES[0]}')
-    FROM todos;
-DROP TABLE todos;
-ALTER TABLE todos_new RENAME TO todos;
-COMMIT;
-"""
-
+from .schema import init_schema
 
 def _note(r: sqlite3.Row) -> Note:
     return Note(
@@ -240,113 +108,14 @@ class SqliteTodoRepository(TodoRepository):
             self._conn = sqlite3.connect(db_path)
             self._conn.row_factory = sqlite3.Row
             self._conn.execute("PRAGMA foreign_keys = ON")
-            self._init_schema()
+            init_schema(self._conn)
+            self._finish_flowcharts()
+            self._conn.commit()
 
-    def _init_schema(self) -> None:
-        conn = self._conn
-        conn.executescript(WORKSPACES_SCHEMA)
-        columns = {r["name"] for r in conn.execute("PRAGMA table_info(todos)")}
-        if columns and "workspace_id" not in columns:
-            conn.executescript(MIGRATE_TODOS)
-        conn.executescript(_create_todos("IF NOT EXISTS todos"))
-        self._migrate_todos()
-        self._migrate_todo_flags()
-        conn.execute(TODOS_INDEX)
-        conn.executescript(RESOURCES_SCHEMA)
-        self._migrate_resources()
-        conn.executescript(TAGS_SCHEMA)
-        self._migrate_tags()
-        conn.executescript(HIGHLIGHTS_SCHEMA)
-        self._migrate_highlights()
-        conn.executescript(BOOKMARKS_SCHEMA)
-        conn.executescript(LINKS_SCHEMA)
-        conn.executescript(NOTES_SCHEMA)
-        self._migrate_notes()
-        conn.execute(NOTES_PARENT_INDEX)
-        if not conn.execute("SELECT 1 FROM workspaces").fetchone():
-            conn.executemany(
-                "INSERT INTO workspaces (name) VALUES (?)", [(n,) for n in DEFAULT_WORKSPACES]
-            )
-        conn.commit()
-
-    def _migrate_todos(self) -> None:
-        """Todos created before the backlog existed have a NOT NULL date; the backlog needs it
-        optional. SQLite cannot relax a column in place, so the table is rebuilt."""
-        conn = self._conn
-        date_column = next(r for r in conn.execute("PRAGMA table_info(todos)") if r["name"] == "date")
-        if date_column["notnull"]:
-            conn.executescript(
-                "BEGIN;"
-                + _create_todos("todos_new")
-                + "INSERT INTO todos_new (id, text, is_completed, date, workspace_id)"
-                " SELECT id, text, is_completed, date, workspace_id FROM todos;"
-                "DROP TABLE todos;"
-                "ALTER TABLE todos_new RENAME TO todos;"
-                "COMMIT;"
-            )
-
-    def _migrate_todo_flags(self) -> None:
-        """Todos created before the priority and in-progress flags existed."""
-        conn = self._conn
-        columns = {r["name"] for r in conn.execute("PRAGMA table_info(todos)")}
-        if "priority" not in columns:
-            conn.execute(
-                "ALTER TABLE todos ADD COLUMN priority INTEGER NOT NULL DEFAULT 0 CHECK (priority IN (0, 1))"
-            )
-        if "in_progress" not in columns:
-            conn.execute(
-                "ALTER TABLE todos ADD COLUMN in_progress INTEGER NOT NULL DEFAULT 0"
-                " CHECK (in_progress IN (0, 1))"
-            )
-
-    def _migrate_notes(self) -> None:
-        """Notes created before questions and answers existed."""
-        conn = self._conn
-        columns = {r["name"] for r in conn.execute("PRAGMA table_info(notes)")}
-        if "is_question" not in columns:
-            conn.execute(
-                "ALTER TABLE notes ADD COLUMN is_question INTEGER NOT NULL DEFAULT 0"
-                " CHECK (is_question IN (0, 1))"
-            )
-        if "parent_id" not in columns:
-            conn.execute(
-                "ALTER TABLE notes ADD COLUMN parent_id INTEGER REFERENCES notes(id) ON DELETE CASCADE"
-            )
-        if "highlight_id" not in columns:
-            conn.execute(
-                "ALTER TABLE notes ADD COLUMN highlight_id INTEGER"
-                " REFERENCES highlights(id) ON DELETE SET NULL"
-            )
-
-    def _migrate_highlights(self) -> None:
-        """Highlights made before they had colours are yellow."""
-        conn = self._conn
-        columns = {r["name"] for r in conn.execute("PRAGMA table_info(highlights)")}
-        if "color" not in columns:
-            conn.execute("ALTER TABLE highlights ADD COLUMN color TEXT NOT NULL DEFAULT 'yellow'")
-
-    def _migrate_resources(self) -> None:
-        """Resources created before they had names / last_used_at."""
-        conn = self._conn
-        columns = {r["name"] for r in conn.execute("PRAGMA table_info(resources)")}
-        if "updated_at" in columns:
-            conn.execute("ALTER TABLE resources RENAME COLUMN updated_at TO last_used_at")
-        if "name" not in columns:
-            conn.execute("ALTER TABLE resources ADD COLUMN name TEXT NOT NULL DEFAULT ''")
-            for row in conn.execute("SELECT id, uri FROM resources").fetchall():
-                conn.execute(
-                    "UPDATE resources SET name = ? WHERE id = ?", (suggest_name(row["uri"]), row["id"])
-                )
-        if "status" not in columns:
-            conn.execute("ALTER TABLE resources ADD COLUMN status TEXT NOT NULL DEFAULT 'unopened'")
-            # what was opened before there was a status counts as opened
-            conn.execute("UPDATE resources SET status = 'opened' WHERE last_used_at <> created_at")
-        if "attached_to" not in columns:
-            conn.execute(
-                "ALTER TABLE resources ADD COLUMN attached_to INTEGER"
-                " REFERENCES resources(id) ON DELETE SET NULL"
-            )
-        self._finish_flowcharts()
+    def _write(self, statement: str, values: tuple) -> None:
+        """One statement that changes something, in a transaction of its own."""
+        with _translate_errors(), self._conn:
+            self._conn.execute(statement, values)
 
     def _finish_flowcharts(self) -> None:
         """Flowcharts are always "finished" (within the caller's transaction)."""
@@ -367,12 +136,11 @@ class SqliteTodoRepository(TodoRepository):
             return Workspace(cur.lastrowid, name)
 
     def rename_workspace(self, workspace_id: WorkspaceId, name: str) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("UPDATE workspaces SET name = ? WHERE id = ?", (name, workspace_id))
+        self._write("UPDATE workspaces SET name = ? WHERE id = ?", (name, workspace_id))
 
     def delete_workspace(self, workspace_id: WorkspaceId) -> None:
-        with _translate_errors(), self._conn:  # its todos go too (ON DELETE CASCADE)
-            self._conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+        # its todos go too (ON DELETE CASCADE)
+        self._write("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
 
     def list_resources(self, workspace_id: WorkspaceId) -> list[Resource]:
         with _translate_errors():
@@ -451,13 +219,12 @@ class SqliteTodoRepository(TodoRepository):
             self._finish_flowcharts()
 
     def touch_resource(self, resource_id: ResourceId) -> None:
-        with _translate_errors(), self._conn:
-            # opening an unopened resource makes it "opened"; any other status stays as it is
-            self._conn.execute(
-                "UPDATE resources SET last_used_at = ?,"
-                " status = CASE WHEN status = 'unopened' THEN 'opened' ELSE status END WHERE id = ?",
-                (_now(), resource_id),
-            )
+        # opening an unopened resource makes it "opened"; any other status stays as it is
+        self._write(
+            "UPDATE resources SET last_used_at = ?,"
+            " status = CASE WHEN status = 'unopened' THEN 'opened' ELSE status END WHERE id = ?",
+            (_now(), resource_id),
+        )
 
     def set_resource_attachment(self, resource_id: ResourceId, attached_to: ResourceId | None) -> None:
         with _translate_errors(), self._conn:
@@ -739,8 +506,8 @@ class SqliteTodoRepository(TodoRepository):
             )
 
     def delete_highlight(self, highlight_id: HighlightId) -> None:
-        with _translate_errors(), self._conn:  # notes that pointed at it keep existing
-            self._conn.execute("DELETE FROM highlights WHERE id = ?", (highlight_id,))
+        # notes that pointed at it keep existing
+        self._write("DELETE FROM highlights WHERE id = ?", (highlight_id,))
 
     def highlight_note_ids(self, highlight_id: HighlightId) -> list[NoteId]:
         with _translate_errors():
@@ -797,19 +564,17 @@ class SqliteTodoRepository(TodoRepository):
             )
 
     def delete_bookmark(self, bookmark_id: BookmarkId) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("DELETE FROM bookmarks WHERE id = ?", (bookmark_id,))
+        self._write("DELETE FROM bookmarks WHERE id = ?", (bookmark_id,))
 
     def restore_bookmark(self, bookmark: Bookmark) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute(
-                "INSERT INTO bookmarks (id, resource_id, page, title, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (
-                    bookmark.id, bookmark.resource_id, bookmark.page, bookmark.title,
-                    bookmark.created_at.isoformat(timespec="milliseconds"),
-                ),
-            )
+        self._write(
+            "INSERT INTO bookmarks (id, resource_id, page, title, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                bookmark.id, bookmark.resource_id, bookmark.page, bookmark.title,
+                bookmark.created_at.isoformat(timespec="milliseconds"),
+            ),
+        )
 
     def set_note_highlight(self, note_id: NoteId, highlight_id: HighlightId | None) -> None:
         with _translate_errors(), self._conn:
@@ -878,15 +643,6 @@ class SqliteTodoRepository(TodoRepository):
             if row is not None:
                 self._sync_links(row["resource_id"])
 
-    def _migrate_tags(self) -> None:
-        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(tags)")}
-        if "parent_id" not in columns:
-            self._conn.execute(
-                "ALTER TABLE tags ADD COLUMN parent_id INTEGER REFERENCES tags(id) ON DELETE SET NULL"
-            )
-        if "color" not in columns:
-            self._conn.execute("ALTER TABLE tags ADD COLUMN color INTEGER")
-
     def _check_parent(self, tag_id: TagId | None, workspace_id: WorkspaceId, parent_id: TagId | None) -> None:
         """A parent must be a tag of the same workspace and not the tag itself or below it."""
         if parent_id is None:
@@ -924,12 +680,10 @@ class SqliteTodoRepository(TodoRepository):
             return Tag(cur.lastrowid, name, parent_id, color)
 
     def set_tag_color(self, tag_id: TagId, color: int | None) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("UPDATE tags SET color = ? WHERE id = ?", (color, tag_id))
+        self._write("UPDATE tags SET color = ? WHERE id = ?", (color, tag_id))
 
     def rename_tag(self, tag_id: TagId, name: str) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("UPDATE tags SET name = ? WHERE id = ?", (name, tag_id))
+        self._write("UPDATE tags SET name = ? WHERE id = ?", (name, tag_id))
 
     def set_tag_parent(self, tag_id: TagId, parent_id: TagId | None) -> None:
         with _translate_errors(), self._conn:
@@ -950,8 +704,7 @@ class SqliteTodoRepository(TodoRepository):
             self._conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
 
     def delete_resource(self, resource_id: ResourceId) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("DELETE FROM resources WHERE id = ?", (resource_id,))
+        self._write("DELETE FROM resources WHERE id = ?", (resource_id,))
 
     def list_todos(self, workspace_id: WorkspaceId) -> list[Todo]:
         with _translate_errors():
@@ -982,47 +735,40 @@ class SqliteTodoRepository(TodoRepository):
             return Todo(cur.lastrowid, text, False, day)
 
     def set_done(self, todo_id: TodoId, done: bool) -> None:
-        with _translate_errors(), self._conn:
-            # a todo that is done is no longer in progress
-            self._conn.execute(
-                "UPDATE todos SET is_completed = ?, in_progress = in_progress * (1 - ?) WHERE id = ?",
-                (int(done), int(done), todo_id),
-            )
+        # a todo that is done is no longer in progress
+        self._write(
+            "UPDATE todos SET is_completed = ?, in_progress = in_progress * (1 - ?) WHERE id = ?",
+            (int(done), int(done), todo_id),
+        )
 
     def set_priority(self, todo_id: TodoId, priority: bool) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("UPDATE todos SET priority = ? WHERE id = ?", (int(priority), todo_id))
+        self._write("UPDATE todos SET priority = ? WHERE id = ?", (int(priority), todo_id))
 
     def set_in_progress(self, todo_id: TodoId, in_progress: bool) -> None:
-        with _translate_errors(), self._conn:
-            # starting on a todo that was done makes it open again
-            self._conn.execute(
-                "UPDATE todos SET in_progress = ?, is_completed = is_completed * (1 - ?) WHERE id = ?",
-                (int(in_progress), int(in_progress), todo_id),
-            )
+        # starting on a todo that was done makes it open again
+        self._write(
+            "UPDATE todos SET in_progress = ?, is_completed = is_completed * (1 - ?) WHERE id = ?",
+            (int(in_progress), int(in_progress), todo_id),
+        )
 
     def move_to_day(self, todo_id: TodoId, day: date | None) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute(
-                "UPDATE todos SET date = ? WHERE id = ?", (day.isoformat() if day else None, todo_id)
-            )
+        self._write(
+            "UPDATE todos SET date = ? WHERE id = ?", (day.isoformat() if day else None, todo_id)
+        )
 
     def update_text(self, todo_id: TodoId, text: str) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("UPDATE todos SET text = ? WHERE id = ?", (text, todo_id))
+        self._write("UPDATE todos SET text = ? WHERE id = ?", (text, todo_id))
 
     def delete(self, todo_id: TodoId) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute("DELETE FROM todos WHERE id = ?", (todo_id,))
+        self._write("DELETE FROM todos WHERE id = ?", (todo_id,))
 
     def restore_todo(self, workspace_id: WorkspaceId, todo: Todo) -> None:
-        with _translate_errors(), self._conn:
-            self._conn.execute(
-                "INSERT INTO todos (id, text, is_completed, date, workspace_id, priority, in_progress)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (todo.id, todo.text, int(todo.done), todo.day.isoformat() if todo.day else None,
-                 workspace_id, int(todo.priority), int(todo.in_progress)),
-            )
+        self._write(
+            "INSERT INTO todos (id, text, is_completed, date, workspace_id, priority, in_progress)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (todo.id, todo.text, int(todo.done), todo.day.isoformat() if todo.day else None,
+             workspace_id, int(todo.priority), int(todo.in_progress)),
+        )
 
     def close(self) -> None:
         self._conn.close()

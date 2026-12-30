@@ -9,16 +9,12 @@ QtObject {
     readonly property color toolbar: Holiday.on ? Holiday.toolbar : "#33261c"
     readonly property color border: "#4a3a2c"
     readonly property color card: "#3a2d22"            // future days
-    readonly property color cardToday: "#2f4a36"       // today (dark green tint)
-    readonly property color cardPast: "#241b14"        // missed / past days (faded)
-    readonly property color cardPastBorder: "#33271d"
     readonly property color menu: "#3a2d22"
     readonly property color menuBorder: "#5a4838"
     readonly property color toast: "#15100b"
 
     // ---- floating "add todo" box: brownish frosted glass ----
     readonly property color glassTint: Qt.rgba(0.30, 0.20, 0.12, 0.62)    // brown wash over the blurred backdrop
-    readonly property color glassBorder: Qt.rgba(1.0, 0.90, 0.78, 0.16)   // faint light rim
     readonly property real glassBlur: 1                                  // 0..1 (blur strength)
 
     // ---- text ----
@@ -63,8 +59,6 @@ QtObject {
     readonly property color accentHover: Holiday.on ? Holiday.accentHover : "#5fb06d"
     readonly property color accentPressed: Holiday.on ? Holiday.accentPressed : "#3f7a4d"
     readonly property color accentText: "#ffffff"
-    readonly property color todayBadge: "#3f7a4d"      // pill behind "Today"
-    readonly property color todayBadgeText: "#e3f5e7"
 
     // ---- controls ----
     readonly property color input: "#241b14"           // text field background
@@ -115,9 +109,6 @@ QtObject {
 
     // ---- day list: git-graph gutter on the left ----
     readonly property real graphX: 30                  // x of the vertical line's centre
-    readonly property real graphLineWidth: 2
-    readonly property real graphRadius: 14             // radius of the curve where a day branches off
-    readonly property color graphColor: separator
     readonly property real graphFadeLength: 160        // how long the line takes to fade out after the last day
     readonly property real contentX: 68                // where day titles / todos start (right of the graph)
     readonly property real todoGap: 14                 // empty strip under every todo = hover/click zone for "add"
