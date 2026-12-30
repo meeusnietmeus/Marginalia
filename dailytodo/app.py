@@ -46,6 +46,21 @@ def _set_windows_app_id() -> None:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"{APP_ID}.App")
 
 
+def _system_shows_animations() -> bool:
+    """Windows' own switch (Settings > Accessibility > Visual effects > Animation effects)."""
+    if sys.platform != "win32":
+        return True
+    SPI_GETCLIENTAREAANIMATION = 0x1042
+    on = ctypes.c_int(1)
+    ctypes.windll.user32.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(on), 0)
+    return bool(on.value)
+
+
+def _plays_startup_animation(config: AppConfig, controller: TodoController) -> bool:
+    # someone who comes in through a link wants to see what is behind it
+    return controller.startupAnimation and not config.open_link and _system_shows_animations()
+
+
 def _create_qt_app(qt_args: list[str]) -> QGuiApplication:
     app = QGuiApplication([sys.argv[0], *qt_args])
     app.setOrganizationName(APP_ID)
@@ -112,7 +127,8 @@ def run(argv: list[str] | None = None) -> int:
     engine.addImportPath(str(QML_DIR))
     controller.show_formulas_in(engine)
     # Main.qml declares these as properties, so there are no hidden context-property globals.
-    engine.setInitialProperties({"controller": controller, "appTitle": config.title})
+    engine.setInitialProperties({"controller": controller, "appTitle": config.title,
+                                 "intro": _plays_startup_animation(config, controller)})
     engine.load(QUrl.fromLocalFile(str(QML_DIR / "Main.qml")))
     if not engine.rootObjects():
         return 1

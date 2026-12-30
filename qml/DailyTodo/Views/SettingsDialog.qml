@@ -27,11 +27,19 @@ AppDialog {
 
             DialogHeader { title: "Settings"; onCloseClicked: dialog.close() }
 
-            // ---- the holiday look ----
+            // ---- the startup animation and the holiday look ----
             SettingsSection {
                 title: "Appearance"
                 Layout.fillWidth: true
 
+                SettingsRow {
+                    label: "Startup animation"
+                    hint: "Tree rings that grow and open up to the app. Any key or click skips it"
+                    AppCheckBox {
+                        checked: dialog.controller.startupAnimation
+                        onToggled: dialog.controller.setStartupAnimation(checked)
+                    }
+                }
                 SettingsRow {
                     label: "Holiday look"
                     hint: "Winter colours, a string of lights and a little snow"
