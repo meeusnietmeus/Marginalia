@@ -526,7 +526,7 @@ Item {
                 iconSize: 13
                 iconSource: Theme.iconClose
                 onClicked: view.unpin()
-                AppToolTip { text: "Show everything (Esc)"; shown: unpinButton.hovered }
+                tip: "Show everything (Esc)"
             }
         }
     }

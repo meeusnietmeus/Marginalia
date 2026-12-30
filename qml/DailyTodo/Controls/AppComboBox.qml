@@ -67,23 +67,10 @@ ComboBox {
         }
     }
 
-    popup: Popup {
+    popup: AppPopup {
         y: control.height + 6
         width: control.width
         implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
-        padding: 6
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-
-        enter: Transition {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 110 }
-            NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: 140; easing.type: Easing.OutCubic }
-        }
-        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
-
-        background: Surface {
-            elevation: 2
-            radius: 14
-        }
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight

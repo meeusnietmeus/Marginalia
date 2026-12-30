@@ -79,3 +79,14 @@ ResourceActions 1.0 ResourceActions.qml
 LazyPage 1.0 LazyPage.qml
 TagPicker 1.0 TagPicker.qml
 TabSwitcher 1.0 TabSwitcher.qml
+Dock 1.0 Dock.qml
+DockTool 1.0 DockTool.qml
+DocumentTool 1.0 DocumentTool.qml
+EntryMenu 1.0 EntryMenu.qml
+EndOfDocument 1.0 EndOfDocument.qml
+BookmarksPopup 1.0 BookmarksPopup.qml
+AbbreviationsPopup 1.0 AbbreviationsPopup.qml
+PagelessDocument 1.0 PagelessDocument.qml
+SlideNotes 1.0 SlideNotes.qml
+ReadingHaze 1.0 ReadingHaze.qml
+PdfViewBar 1.0 PdfViewBar.qml

@@ -136,24 +136,15 @@ SideColumn {
                     color: Theme.accentHover
                 }
             }
-            onClicked: tagFilter.open ? tagFilter.item.close() : tagFilter.get().open()
+            onClicked: tagFilter.toggle()
 
             Lazy {
                 id: tagFilter
-                readonly property bool open: item !== null && item.opened
-                sourceComponent: Popup {
+                sourceComponent: AppPopup {
                     id: filterPopup
                     y: parent.height + 4
                     x: parent.width - width
                     width: 220
-                    padding: 6
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-
-                    background: Surface {
-                        elevation: 2
-                        radius: 14
-                    }
-
                     contentItem: Column {
                         spacing: 2
 

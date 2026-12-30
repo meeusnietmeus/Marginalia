@@ -310,10 +310,7 @@ Item {
                             iconSource: Theme.iconExternal
                             compact: true
                             onClicked: view.openAt(row.modelData.page)
-                            AppToolTip {
-                                text: "Open at this page"
-                                shown: parent.hovered
-                            }
+                            tip: "Open at this page"
                         }
                     }
 

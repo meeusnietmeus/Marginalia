@@ -163,25 +163,11 @@ Item {
     }
 
     // ---- menus (right-click on an entry) ----
-    function showEntryMenu(entry, position, isGlobal) {
-        const menu = isGlobal ? globalMenu : localMenu
-        const p = entry.mapToItem(view, position.x, position.y)
-        menu.entry = entry
-        menu.popup(p.x, p.y)
-    }
-    CrudMenu {
+    EntryMenu {
         id: localMenu
-        property Item entry
-        onEditTriggered: entry.edit()
-        onDeleteTriggered: view.session.deleteNote(entry.noteId)
-        topBefore: [
-            MenuIconButton {
-                visible: localMenu.entry !== null && localMenu.entry.isQuestion
-                text: "Copy question for an LLM"
-                iconSource: Theme.iconCopy
-                onTriggered: view.controller.copyQuestionForLlm(localMenu.entry.body, "")
-            }
-        ]
+        parent: view
+        controller: view.controller
+        session: view.session
         AppMenuItem {
             text: "Change timestamp..."
             onTriggered: timePrompt.ask(localMenu.entry.noteId, true)
@@ -190,34 +176,18 @@ Item {
             text: "Move to global"
             onTriggered: view.session.moveToGlobal(localMenu.entry.noteId)
         }
-        AppMenuItem {
-            shown: localMenu.entry !== null && !localMenu.entry.isAnswer && !(localMenu.entry.isQuestion && localMenu.entry.answered)
-            text: localMenu.entry && localMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
-            onTriggered: view.session.setQuestion(localMenu.entry.noteId, !localMenu.entry.isQuestion)
-        }
+        EntryMenu.ConvertItem { of: localMenu }
     }
-    CrudMenu {
+    EntryMenu {
         id: globalMenu
-        property Item entry
-        onEditTriggered: entry.edit()
-        onDeleteTriggered: view.session.deleteNote(entry.noteId)
-        topBefore: [
-            MenuIconButton {
-                visible: globalMenu.entry !== null && globalMenu.entry.isQuestion
-                text: "Copy question for an LLM"
-                iconSource: Theme.iconCopy
-                onTriggered: view.controller.copyQuestionForLlm(globalMenu.entry.body, "")
-            }
-        ]
+        parent: view
+        controller: view.controller
+        session: view.session
         AppMenuItem {
             text: "Pin to a moment..."
             onTriggered: timePrompt.ask(globalMenu.entry.noteId, false)
         }
-        AppMenuItem {
-            shown: globalMenu.entry !== null && !globalMenu.entry.isAnswer && !(globalMenu.entry.isQuestion && globalMenu.entry.answered)
-            text: globalMenu.entry && globalMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
-            onTriggered: view.session.setQuestion(globalMenu.entry.noteId, !globalMenu.entry.isQuestion)
-        }
+        EntryMenu.ConvertItem { of: globalMenu }
     }
 
     // Asks for the timestamp an entry should move to.
@@ -435,10 +405,7 @@ Item {
                     font.bold: true
                     font.family: Theme.serifFont
                     onClicked: view.watchAt(moment.modelData.time)
-                    AppToolTip {
-                        text: "Watch from " + moment.modelData.label
-                        shown: dial.hovered
-                    }
+                    tip: "Watch from " + moment.modelData.label
                 }
                 // a hairline from the dial to the summary
                 Rectangle {
@@ -468,7 +435,7 @@ Item {
                         iconSize: 13
                         textColor: Theme.textMuted
                         onClicked: view.watchAt(moment.modelData.time)
-                        AppToolTip { text: "Watch from here"; shown: watchHere.hovered }
+                        tip: "Watch from here"
                     }
                     IconButton {
                         id: addHere
@@ -476,7 +443,7 @@ Item {
                         iconSource: Theme.iconPlus
                         textColor: Theme.textMuted
                         onClicked: view.openBox("note", { time: moment.modelData.time })
-                        AppToolTip { text: "Note at " + moment.modelData.label; shown: addHere.hovered }
+                        tip: "Note at " + moment.modelData.label
                     }
                 }
 
@@ -495,17 +462,15 @@ Item {
                             required property var modelData
                             width: entries.width
                             controller: view.controller
+                            session: view.session
                             noteId: modelData.noteId
                             body: modelData.body
                             isQuestion: modelData.isQuestion
                             answered: modelData.answered
                             parentId: modelData.parentId
                             marked: moment.lit
-                            onEditRequested: view.openBox(isQuestion ? "question" : "note",
-                                                          { editId: noteId, text: view.controller.toEditText(body) })
-                            onAnswerSubmitted: (text) => view.session.addAnswer(noteId, text)
-                            onAnswerEdited: (text) => view.session.editNote(noteId, text)
-                            onMenuRequested: (position) => view.showEntryMenu(entry, position, false)
+                            onEditRequested: (kind, text) => view.openBox(kind, { editId: noteId, text: text })
+                            onMenuRequested: (position) => localMenu.openFor(entry, position)
                         }
                     }
                 }
@@ -556,11 +521,9 @@ Item {
             width: ListView.view.width
             marked: noteId === view.markedNote
             controller: view.controller
-            onEditRequested: view.openBox(isQuestion ? "question" : "note",
-                                          { editId: noteId, text: view.controller.toEditText(body) })
-            onAnswerSubmitted: (text) => view.session.addAnswer(noteId, text)
-            onAnswerEdited: (text) => view.session.editNote(noteId, text)
-            onMenuRequested: (position) => view.showEntryMenu(globalEntry, position, true)
+            session: view.session
+            onEditRequested: (kind, text) => view.openBox(kind, { editId: noteId, text: text })
+            onMenuRequested: (position) => globalMenu.openFor(globalEntry, position)
         }
     }
 

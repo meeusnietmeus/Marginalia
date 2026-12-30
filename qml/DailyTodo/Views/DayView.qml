@@ -49,40 +49,10 @@ Item {
         // The ListView swallows clicks before the window-level handler can see them.
         FocusClearTapHandler { hostWindow: view.hostWindow }
 
-        // Mouse-wheel scrolling at Qt's default distance (~68 px per notch with the usual 3 lines
-        // per notch), but eased instead of jumping. Touchpads already deliver smooth pixel deltas,
-        // so those are applied directly.
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: (event) => {
-                const minY = dayList.originY - dayList.topMargin
-                const maxY = Math.max(minY, dayList.originY + dayList.contentHeight
-                                            - dayList.height + dayList.bottomMargin)
-                revealAnim.stop()
-                dayList.cancelFlick()
-                if (event.pixelDelta.y !== 0) {
-                    wheelAnim.stop()
-                    dayList.contentY = Math.max(minY, Math.min(maxY,
-                        dayList.contentY - event.pixelDelta.y * Theme.scrollSpeed))
-                    dayList.returnToBounds()  // the list's height is an estimate until its days exist
-                    return
-                }
-                const dy = event.angleDelta.y / 120 * Qt.styleHints.wheelScrollLines * (68 / 3)
-                         * Theme.scrollSpeed
-                const from = wheelAnim.running ? wheelAnim.to : dayList.contentY
-                wheelAnim.stop()
-                wheelAnim.to = Math.max(minY, Math.min(maxY, from - dy))
-                wheelAnim.start()
-            }
-        }
-
-        NumberAnimation {
-            id: wheelAnim
-            target: dayList
-            property: "contentY"
-            duration: 160
-            easing.type: Easing.OutCubic
-            onFinished: dayList.returnToBounds()
+        SmoothWheel {
+            list: dayList
+            speed: Theme.scrollSpeed
+            onScrolled: revealAnim.stop()
         }
 
         NumberAnimation {

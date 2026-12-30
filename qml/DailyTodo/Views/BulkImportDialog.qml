@@ -271,7 +271,7 @@ AppDialog {
                     iconSource: Theme.iconClose
                     tint: Theme.danger
                     onClicked: { rows.remove(row.index); dialog.recount() }
-                    AppToolTip { text: "Leave this one out"; shown: remove.hovered }
+                    tip: "Leave this one out"
                 }
             }
         }

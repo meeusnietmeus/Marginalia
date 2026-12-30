@@ -39,3 +39,5 @@ AppComboBox 1.0 AppComboBox.qml
 SettingsSection 1.0 SettingsSection.qml
 SettingsRow 1.0 SettingsRow.qml
 FoundMark 1.0 FoundMark.qml
+AppPopup 1.0 AppPopup.qml
+SmoothWheel 1.0 SmoothWheel.qml
