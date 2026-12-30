@@ -628,14 +628,12 @@ Item {
             onTriggered: view.session.moveToGlobal(localMenu.entry.noteId)
         }
         AppMenuItem {
-            visible: localMenu.convertible
-            height: visible ? implicitHeight : 0
+            shown: localMenu.convertible
             text: localMenu.entry && localMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
             onTriggered: view.session.setQuestion(localMenu.entry.noteId, !localMenu.entry.isQuestion)
         }
         AppMenuItem {
-            visible: localMenu.linkable && localMenu.entry.highlightId < 0 && localMenu.canUseSelection
-            height: visible ? implicitHeight : 0
+            shown: localMenu.linkable && localMenu.entry.highlightId < 0 && localMenu.canUseSelection
             text: "Link to selected text"
             onTriggered: {
                 const id = view.highlightSelection()
@@ -643,8 +641,7 @@ Item {
             }
         }
         AppMenuItem {
-            visible: localMenu.linkable && localMenu.entry.highlightId >= 0
-            height: visible ? implicitHeight : 0
+            shown: localMenu.linkable && localMenu.entry.highlightId >= 0
             text: "Unlink from highlight"
             onTriggered: view.session.unlinkNote(localMenu.entry.noteId)
         }
@@ -723,8 +720,7 @@ Item {
             onTriggered: pagePrompt.ask(globalMenu.entry.noteId)
         }
         AppMenuItem {
-            visible: globalMenu.entry !== null && !globalMenu.entry.isAnswer && !(globalMenu.entry.isQuestion && globalMenu.entry.answered)
-            height: visible ? implicitHeight : 0
+            shown: globalMenu.entry !== null && !globalMenu.entry.isAnswer && !(globalMenu.entry.isQuestion && globalMenu.entry.answered)
             text: globalMenu.entry && globalMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
             onTriggered: view.session.setQuestion(globalMenu.entry.noteId, !globalMenu.entry.isQuestion)
         }
@@ -787,19 +783,11 @@ Item {
                 inputMethodHints: Qt.ImhDigitsOnly
                 onAccepted: pagePrompt.confirm()
             }
-            RowLayout {
-                spacing: 8
-                Item { Layout.fillWidth: true }
-                AppButton {
-                    text: "Cancel"
-                    onClicked: pagePrompt.close()
-                }
-                AppButton {
-                    text: "Move"
-                    filled: true
-                    enabled: pageInput.acceptableInput
-                    onClicked: pagePrompt.confirm()
-                }
+            DialogButtons {
+                acceptText: "Move"
+                acceptEnabled: pageInput.acceptableInput
+                onAccepted: pagePrompt.confirm()
+                onCancelled: pagePrompt.close()
             }
         }
     }
@@ -1213,8 +1201,7 @@ Item {
                         onTriggered: view.unifiedRequested()
                     }
                     AppMenuItem {
-                        visible: view.isPresentation
-                        height: visible ? implicitHeight : 0
+                        shown: view.isPresentation
                         text: "Presentation info..."
                         iconSource: Theme.iconInfo
                         onTriggered: presentationInfo.show(view.resourceId)

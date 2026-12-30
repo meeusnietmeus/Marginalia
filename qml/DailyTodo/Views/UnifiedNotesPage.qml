@@ -161,13 +161,11 @@ Item {
             }
             IconButton {
                 iconSource: Theme.iconChevronUp
-                fallbackText: "↑"
                 enabled: view.matches.length > 1
                 onClicked: view.step(-1)
             }
             IconButton {
                 iconSource: Theme.iconChevronDown
-                fallbackText: "↓"
                 enabled: view.matches.length > 1
                 onClicked: view.step(1)
             }
@@ -310,7 +308,6 @@ Item {
                             visible: !row.isPage && (row.modelData.page || 0) > 0
                             opacity: cardHover.hovered ? 1 : 0
                             iconSource: Theme.iconExternal
-                            fallbackText: "↗"
                             compact: true
                             onClicked: view.openAt(row.modelData.page)
                             AppToolTip {

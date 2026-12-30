@@ -79,19 +79,11 @@ AppDialog {
             }
         }
 
-        RowLayout {
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Cancel"
-                onClicked: dialog.close()
-            }
-            AppButton {
-                text: "Create"
-                filled: true
-                enabled: dialog.valid
-                onClicked: dialog.submit()
-            }
+        DialogButtons {
+            acceptText: "Create"
+            acceptEnabled: dialog.valid
+            onAccepted: dialog.submit()
+            onCancelled: dialog.close()
         }
     }
 }

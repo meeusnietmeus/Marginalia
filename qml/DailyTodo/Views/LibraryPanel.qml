@@ -19,7 +19,7 @@ SideColumn {
     property int openMenus: 0                // tag menus
     property int cardMenuFor: -1             // the card whose menu was opened from here
     readonly property bool cardMenuOpen: actions.menuOpen && actions.menuResourceId === cardMenuFor
-    pinned: openMenus > 0 || cardMenuOpen || tagFilter.opened || sortMenu.opened
+    pinned: openMenus > 0 || cardMenuOpen || tagFilter.open || sortMenu.open
 
     // Resources or tags.
     property bool showTags: false
@@ -72,7 +72,7 @@ SideColumn {
                     color: Theme.accentText
                 }
             }
-            onClicked: library.showTags ? tagDialog.openNew() : library.actions.create()
+            onClicked: library.showTags ? tagDialog.get().openNew() : library.actions.create()
         }
     ]
 
@@ -117,7 +117,7 @@ SideColumn {
             id: tagFilterButton
             readonly property int selected: library.controller.resourceTagFilter.length
             compact: true
-            active: selected > 0 || tagFilter.opened
+            active: selected > 0 || tagFilter.open
             implicitHeight: Theme.controlHeight
             contentItem: Row {
                 spacing: 6
@@ -136,93 +136,97 @@ SideColumn {
                     color: Theme.accentHover
                 }
             }
-            onClicked: tagFilter.opened ? tagFilter.close() : tagFilter.open()
+            onClicked: tagFilter.open ? tagFilter.item.close() : tagFilter.get().open()
 
-            Popup {
+            Lazy {
                 id: tagFilter
-                y: parent.height + 4
-                x: parent.width - width
-                width: 220
-                padding: 6
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                readonly property bool open: item !== null && item.opened
+                sourceComponent: Popup {
+                    id: filterPopup
+                    y: parent.height + 4
+                    x: parent.width - width
+                    width: 220
+                    padding: 6
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
 
-                background: Surface {
-                    elevation: 2
-                    radius: 14
-                }
+                    background: Surface {
+                        elevation: 2
+                        radius: 14
+                    }
 
-                contentItem: Column {
-                    spacing: 2
+                    contentItem: Column {
+                        spacing: 2
 
-                    Repeater {
-                        id: filterRepeater
-                        model: library.controller.tags
-                        Item {
-                            id: tagRow
-                            required property int tagId
-                            required property string name
-                            required property int depth
-                            width: tagFilter.availableWidth
-                            height: 30
+                        Repeater {
+                            id: filterRepeater
+                            model: library.controller.tags
+                            Item {
+                                id: tagRow
+                                required property int tagId
+                                required property string name
+                                required property int depth
+                                width: filterPopup.availableWidth
+                                height: 30
 
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 9
-                                color: rowHover.hovered ? Qt.alpha(Theme.text, 0.07) : "transparent"
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 9
+                                    color: rowHover.hovered ? Qt.alpha(Theme.text, 0.07) : "transparent"
+                                }
+                                AppCheckBox {
+                                    id: tagCheck
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 6 + tagRow.depth * 18        // sub-tags sit under their tag
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    checked: library.controller.resourceTagFilter.indexOf(tagRow.tagId) >= 0
+                                    onToggled: library.controller.toggleResourceTag(tagRow.tagId)
+                                }
+                                ContentText {
+                                    anchors.left: tagCheck.right
+                                    anchors.leftMargin: 6
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    content: tagRow.name
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 13
+                                    color: Theme.text
+                                }
+                                HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
+                                ClickHandler { onTapped: library.controller.toggleResourceTag(tagRow.tagId) }
                             }
-                            AppCheckBox {
-                                id: tagCheck
-                                anchors.left: parent.left
-                                anchors.leftMargin: 6 + tagRow.depth * 18        // sub-tags sit under their tag
-                                anchors.verticalCenter: parent.verticalCenter
-                                checked: library.controller.resourceTagFilter.indexOf(tagRow.tagId) >= 0
-                                onToggled: library.controller.toggleResourceTag(tagRow.tagId)
-                            }
-                            ContentText {
-                                anchors.left: tagCheck.right
-                                anchors.leftMargin: 6
-                                anchors.right: parent.right
-                                anchors.rightMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                content: tagRow.name
-                                elide: Text.ElideRight
-                                font.pixelSize: 13
-                                color: Theme.text
-                            }
-                            HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-                            ClickHandler { onTapped: library.controller.toggleResourceTag(tagRow.tagId) }
                         }
-                    }
 
-                    Text {
-                        visible: filterRepeater.count === 0
-                        width: tagFilter.availableWidth
-                        height: 30
-                        leftPadding: 8
-                        verticalAlignment: Text.AlignVCenter
-                        text: "No tags yet"
-                        font.pixelSize: 13
-                        color: Theme.textFaint
-                    }
+                        Text {
+                            visible: filterRepeater.count === 0
+                            width: filterPopup.availableWidth
+                            height: 30
+                            leftPadding: 8
+                            verticalAlignment: Text.AlignVCenter
+                            text: "No tags yet"
+                            font.pixelSize: 13
+                            color: Theme.textFaint
+                        }
 
-                    Text {
-                        visible: filterRepeater.count > 0
-                        width: tagFilter.availableWidth
-                        leftPadding: 8
-                        topPadding: 4
-                        bottomPadding: 2
-                        wrapMode: Text.Wrap
-                        text: "A tag also finds what is tagged with its sub-tags."
-                        font.pixelSize: 11
-                        color: Theme.textFaint
-                    }
+                        Text {
+                            visible: filterRepeater.count > 0
+                            width: filterPopup.availableWidth
+                            leftPadding: 8
+                            topPadding: 4
+                            bottomPadding: 2
+                            wrapMode: Text.Wrap
+                            text: "A tag also finds what is tagged with its sub-tags."
+                            font.pixelSize: 11
+                            color: Theme.textFaint
+                        }
 
-                    AppButton {
-                        visible: tagFilterButton.selected > 0
-                        compact: true
-                        text: "Clear filter"
-                        textColor: Theme.textMuted
-                        onClicked: library.controller.clearResourceTagFilter()
+                        AppButton {
+                            visible: tagFilterButton.selected > 0
+                            compact: true
+                            text: "Clear filter"
+                            textColor: Theme.textMuted
+                            onClicked: library.controller.clearResourceTagFilter()
+                        }
                     }
                 }
             }
@@ -234,7 +238,7 @@ SideColumn {
         AppButton {
             id: sortButton
             compact: true
-            active: sortMenu.opened
+            active: sortMenu.open
             implicitHeight: Theme.controlHeight
             contentItem: Row {
                 spacing: 6
@@ -251,81 +255,87 @@ SideColumn {
                     color: Theme.text
                 }
             }
-            onClicked: sortMenu.opened ? sortMenu.close() : sortMenu.popup(0, height + 4)
+            onClicked: sortMenu.open ? sortMenu.item.close() : sortMenu.get().popup(sortButton, 0, height + 4)
 
-            AppMenu {
+            Lazy {
                 id: sortMenu
-                x: parent.width - width
-                Repeater {
-                    model: ["recent", "name", "added"]
-                    AppMenuItem {
-                        required property string modelData
-                        text: library.sortLabels[modelData]
-                        highlighted: library.controller.resourceSort === modelData
-                        onTriggered: library.controller.setResourceSort(modelData)
+                readonly property bool open: item !== null && item.opened
+                sourceComponent: AppMenu {
+                    x: sortButton.width - width
+                    Repeater {
+                        model: ["recent", "name", "added"]
+                        AppMenuItem {
+                            required property string modelData
+                            text: library.sortLabels[modelData]
+                            highlighted: library.controller.resourceSort === modelData
+                            onTriggered: library.controller.setResourceSort(modelData)
+                        }
                     }
                 }
             }
         }
     }
+
     // ---- tags: pills that wrap onto as many lines as needed ----
-    Flickable {
+    Loader {
+        id: tagTree
         anchors.top: parent.top
         anchors.topMargin: library.searchSpace
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: library.showTags
-        opacity: library.contentOpacity
-        enabled: library.revealed
-        clip: true
-        contentHeight: tagFlow.height
-        boundsBehavior: Flickable.StopAtBounds
+        active: library.showTags
+        sourceComponent: Flickable {
+            readonly property int count: tagRepeater.count
+            opacity: library.contentOpacity
+            enabled: library.revealed
+            clip: true
+            contentHeight: tagFlow.height
+            boundsBehavior: Flickable.StopAtBounds
 
-        // a tree: every tag on its own line, its sub-tags below it and indented
-        Column {
-            id: tagFlow
-            width: parent.width
-            spacing: 6
+            // a tree: every tag on its own line, its sub-tags below it and indented
+            Column {
+                id: tagFlow
+                width: parent.width
+                spacing: 6
 
-            Repeater {
-                id: tagRepeater
-                model: library.controller.tags
-                Row {
-                    id: tagLine
-                    required property int tagId
-                    required property string name
-                    required property int parentId
-                    required property int depth
-                    required property int childCount
-                    spacing: 6
-                    leftPadding: depth * 22
+                Repeater {
+                    id: tagRepeater
+                    model: library.controller.tags
+                    Row {
+                        id: tagLine
+                        required property int tagId
+                        required property string name
+                        required property int parentId
+                        required property int depth
+                        required property int childCount
+                        spacing: 6
+                        leftPadding: depth * 22
 
-                    Text {                                   // the elbow of a sub-tag
-                        visible: tagLine.depth > 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "↳"
-                        font.pixelSize: 13
-                        color: Theme.textFaint
-                    }
-                    TagPill {
-                        text: tagLine.name
-                        menuEnabled: true
-                        onMenuOpenChanged: library.openMenus += menuOpen ? 1 : -1
-                        onAddChildRequested: tagDialog.openNew(tagLine.tagId)
-                        onEditRequested: tagDialog.openFor(tagLine.tagId, tagLine.name, tagLine.parentId)
-                        onDeleteRequested: library.controller.deleteTag(tagLine.tagId)
-                    }
-                    CapsLabel {
-                        visible: tagLine.childCount > 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        content: tagLine.childCount + (tagLine.childCount === 1 ? " sub-tag" : " sub-tags")
-                        color: Theme.textFaint
+                        IconImage {                              // the elbow of a sub-tag
+                            visible: tagLine.depth > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            source: Theme.iconSubTag
+                            sourceSize: Qt.size(13, 13)
+                            color: Theme.textFaint
+                        }
+                        TagPill {
+                            text: tagLine.name
+                            onMenuOpenChanged: library.openMenus += menuOpen ? 1 : -1
+                            onAddChildRequested: tagDialog.get().openNew(tagLine.tagId)
+                            onEditRequested: tagDialog.get().openFor(tagLine.tagId, tagLine.name, tagLine.parentId)
+                            onDeleteRequested: library.controller.deleteTag(tagLine.tagId)
+                        }
+                        CapsLabel {
+                            visible: tagLine.childCount > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            content: tagLine.childCount + (tagLine.childCount === 1 ? " sub-tag" : " sub-tags")
+                            color: Theme.textFaint
+                        }
                     }
                 }
             }
         }
-
     }
 
     // ---- resources: two-column grid ----
@@ -399,7 +409,7 @@ SideColumn {
         color: Theme.textMuted
     }
     Text {
-        visible: library.showTags && tagRepeater.count === 0
+        visible: tagTree.item !== null && tagTree.item.count === 0
         opacity: library.contentOpacity
         anchors.fill: parent
         anchors.topMargin: library.searchSpace
@@ -434,10 +444,12 @@ SideColumn {
             }
         }
     }
-    TagDialog {
+    Lazy {
         id: tagDialog
-        controller: library.controller
-        onCreateClicked: (name, parentId, color) => library.controller.createTag(name, parentId, color)
-        onSaveClicked: (id, name, parentId, color) => library.controller.updateTag(id, name, parentId, color)
+        sourceComponent: TagDialog {
+            controller: library.controller
+            onCreateClicked: (name, parentId, color) => library.controller.createTag(name, parentId, color)
+            onSaveClicked: (id, name, parentId, color) => library.controller.updateTag(id, name, parentId, color)
+        }
     }
 }

@@ -75,10 +75,6 @@ AppDialog {
         open()
         if (paths && paths.length > 0) addPaths(paths)
     }
-    function openPicker() {
-        openWith([])
-        filePicker.open()
-    }
 
     width: Math.min(parent.width - 40, Math.max(540, parent.width * 0.4))
     height: Math.min(parent.height - 40, 680)
@@ -100,17 +96,7 @@ AppDialog {
     contentItem: ColumnLayout {
         spacing: 14
 
-        RowLayout {
-            DialogTitle {
-                text: "Import files"
-                Layout.fillWidth: true
-            }
-            IconButton {
-                iconSource: Theme.iconClose
-                fallbackText: "×"
-                onClicked: dialog.close()
-            }
-        }
+        DialogHeader { title: "Import files"; onCloseClicked: dialog.close() }
 
         // ---- nothing chosen yet: a place to drop things ----
         Rectangle {
@@ -283,7 +269,6 @@ AppDialog {
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     iconSource: Theme.iconClose
-                    fallbackText: "×"
                     tint: Theme.danger
                     onClicked: { rows.remove(row.index); dialog.recount() }
                     AppToolTip { text: "Leave this one out"; shown: remove.hovered }
@@ -331,21 +316,12 @@ AppDialog {
             ClickHandler { onTapped: dialog.moveFile = !dialog.moveFile }
         }
 
-        RowLayout {
-            spacing: 8
-            Layout.fillWidth: true
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Cancel"
-                onClicked: dialog.close()
-            }
-            AppButton {
-                visible: dialog.hasRows
-                text: dialog.importable === 0 ? "Import" : "Import " + dialog.importable + (dialog.importable === 1 ? " file" : " files")
-                filled: true
-                enabled: dialog.importable > 0
-                onClicked: dialog.doImport()
-            }
+        DialogButtons {
+            acceptText: dialog.importable === 0 ? "Import" : "Import " + dialog.importable + (dialog.importable === 1 ? " file" : " files")
+            acceptEnabled: dialog.importable > 0
+            acceptShown: dialog.hasRows
+            onAccepted: dialog.doImport()
+            onCancelled: dialog.close()
         }
     }
 

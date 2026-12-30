@@ -1,4 +1,5 @@
 """The search overlay in the whole window: when Space opens it, its keys, and where results lead."""
+import gc
 import json
 import tempfile
 import unittest
@@ -65,6 +66,10 @@ class SearchOverlayTest(unittest.TestCase):
         self.win.close()
         self.engine.deleteLater()
         pause(1)
+        # PySide knows its objects by their address: what is left of this window would be taken for
+        # an object of the next one.
+        self.win = self.engine = self.popup = self.field = self.list = None
+        gc.collect()
 
     # ---- helpers ----
     def add(self, uri, name):
@@ -196,8 +201,8 @@ class SearchOverlayTest(unittest.TestCase):
         self.assertEqual(editor.property("text"), " ")
 
     def test_not_under_a_dialog(self):
+        QMetaObject.invokeMethod(self.kind("AppHeader")[0], "createWorkspaceRequested")
         dialog = self.kind("NewWorkspaceDialog")[0]
-        QMetaObject.invokeMethod(dialog, "open")
         self.assertTrue(until(lambda: dialog.property("opened")))
         self.win.contentItem().forceActiveFocus()            # not even with the keyboard elsewhere
         self.assertFalse(self.space())

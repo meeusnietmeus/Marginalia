@@ -59,7 +59,7 @@ Item {
             }
             IconImage {
                 anchors.centerIn: parent
-                source: Theme.iconSave
+                source: Theme.iconCheck
                 sourceSize: Qt.size(30, 30)
                 color: Theme.window
             }

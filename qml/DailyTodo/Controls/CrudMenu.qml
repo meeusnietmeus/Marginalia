@@ -63,5 +63,5 @@ AppMenu {
     }
 
     // bottom section: whatever the user of this menu declares comes after this separator
-    AppMenuSeparator { visible: menu.count > 2 }
+    AppMenuSeparator { shown: menu.count > 2 }
 }

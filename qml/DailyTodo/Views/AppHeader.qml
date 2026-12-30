@@ -208,7 +208,6 @@ ToolBar {
 
         IconButton {
             iconSource: Theme.iconSettings
-            fallbackText: "*"
             compact: true
             onClicked: settingsMenu.open()
 

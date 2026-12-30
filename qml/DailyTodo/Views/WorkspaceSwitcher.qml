@@ -11,6 +11,7 @@ AppButton {
 
     property var workspaces: []            // [{id, name}]
     property int currentId: -1
+    property bool canCreate: true          // offers "Create new" as well
     readonly property string current: {
         const w = workspaces.find(w => w.id === currentId)
         return w ? w.name : ""
@@ -61,39 +62,13 @@ AppButton {
         }
 
         // "Create new" is an action, not a workspace: set apart by a divider and accent colour.
-        MenuSeparator {
-            padding: 4
-            topPadding: 4
-            bottomPadding: 4
-            contentItem: Rectangle {
-                implicitHeight: 1
-                color: Theme.hairline
-            }
-        }
-        MenuItem {
-            id: createItem
-            text: "+  Create new"
-            implicitWidth: 140
-            implicitHeight: 34
-            leftPadding: 14
-            rightPadding: 14
-            topPadding: 0
-            bottomPadding: 0
+        AppMenuSeparator { shown: control.canCreate }
+        AppMenuItem {
+            shown: control.canCreate
+            text: "Create new"
+            iconSource: Theme.iconPlus
+            tint: Theme.accentHover
             onTriggered: control.createRequested()
-
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-
-            contentItem: ContentText {
-                content: createItem.text
-                font.pixelSize: 13
-                color: Theme.accentHover
-                verticalAlignment: Text.AlignVCenter
-            }
-            background: Rectangle {
-                radius: 9
-                color: createItem.down ? Qt.alpha(Theme.text, 0.12)
-                     : createItem.highlighted ? Qt.alpha(Theme.text, 0.07) : "transparent"
-            }
         }
     }
 }

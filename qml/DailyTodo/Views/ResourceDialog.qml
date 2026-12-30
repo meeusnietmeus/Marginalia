@@ -27,10 +27,6 @@ AppDialog {
     property bool chooseWorkspace: false
     property int workspaceId: -1              // the chosen one (-1: the open workspace)
     onWorkspaceIdChanged: selectedTags = []
-    readonly property string workspaceName: {
-        for (const w of controller.workspaces) if (w.id === workspaceId) return w.name
-        return ""
-    }
 
     // The name starts as a suggestion taken from the link / file name, and follows it until the
     // user edits it.
@@ -161,45 +157,19 @@ AppDialog {
     contentItem: ColumnLayout {
         spacing: 16
 
-        RowLayout {
-            DialogTitle {
-                content: dialog.editing ? "Edit resource" : "New resource"
-                Layout.fillWidth: true
-            }
-            IconButton {
-                iconSource: Theme.iconClose
-                fallbackText: "×"
-                onClicked: dialog.close()
-            }
-        }
+        DialogHeader { title: dialog.editing ? "Edit resource" : "New resource"; onCloseClicked: dialog.close() }
 
         // Where it goes (capture from the browser only): the open workspace unless another is picked.
         RowLayout {
             visible: dialog.chooseWorkspace && dialog.controller.workspaces.length > 1
             spacing: 10
             Label { text: "Save in"; font.pixelSize: 12; color: Theme.textMuted }
-            AppButton {
-                id: workspaceButton
+            WorkspaceSwitcher {
                 compact: true
-                raised: true
-                active: workspaceMenu.visible
-                text: dialog.workspaceName + "  ↕"
-                onClicked: workspaceMenu.visible ? workspaceMenu.close() : workspaceMenu.open()
-                AppMenu {
-                    id: workspaceMenu
-                    y: parent.height + 6
-                    Instantiator {
-                        model: dialog.controller.workspaces
-                        delegate: AppMenuItem {
-                            required property var modelData
-                            text: modelData.name
-                            iconSource: modelData.id === dialog.workspaceId ? Theme.iconSave : ""
-                            onTriggered: dialog.workspaceId = modelData.id
-                        }
-                        onObjectAdded: (index, object) => workspaceMenu.insertItem(index, object)
-                        onObjectRemoved: (index, object) => workspaceMenu.removeItem(object)
-                    }
-                }
+                workspaces: dialog.controller.workspaces
+                currentId: dialog.workspaceId
+                canCreate: false
+                onWorkspaceSelected: (id) => dialog.workspaceId = id
             }
             CapsLabel {
                 visible: dialog.workspaceId !== dialog.controller.currentWorkspaceId
@@ -406,19 +376,11 @@ AppDialog {
             }
         }
 
-        RowLayout {
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Cancel"
-                onClicked: dialog.close()
-            }
-            AppButton {
-                text: dialog.editing ? "Save" : "Create"
-                filled: true
-                enabled: dialog.valid
-                onClicked: dialog.submit()
-            }
+        DialogButtons {
+            acceptText: dialog.editing ? "Save" : "Create"
+            acceptEnabled: dialog.valid
+            onAccepted: dialog.submit()
+            onCancelled: dialog.close()
         }
     }
 }

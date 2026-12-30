@@ -2,14 +2,13 @@ import QtQuick
 import QtQuick.Controls.impl  // IconImage: draws an icon tinted with a colour
 import DailyTodo.Style
 
-// Round icon-only button. Give it an SVG/PNG via iconSource; the icon is tinted
-// with textColor. If the file doesn't exist yet, fallbackText is shown instead.
+// Round icon-only button: an SVG tinted with textColor. `tip` is its tooltip.
 AppButton {
     id: control
 
     property url iconSource
-    property string fallbackText: ""
     property int iconSize: Theme.iconSize
+    property string tip
 
     implicitWidth: compact ? 28 : Theme.controlHeight
     leftPadding: 0
@@ -17,7 +16,6 @@ AppButton {
 
     contentItem: Item {
         IconImage {
-            id: icon
             anchors.centerIn: parent
             source: control.iconSource
             width: control.iconSize
@@ -25,16 +23,15 @@ AppButton {
             sourceSize: Qt.size(control.iconSize, control.iconSize)
             color: control.textColor
         }
-        // The text is only set when it is needed: laying out a symbol the UI font lacks (✓, ✕)
-        // loads a fallback font, which costs many megabytes even if the text is never shown.
-        ContentText {
-            readonly property bool needed: icon.status === Image.Error || icon.status === Image.Null
-            anchors.centerIn: parent
-            visible: needed
-            content: needed ? control.fallbackText : ""
-            font.pixelSize: 16
-            font.bold: true
-            color: control.textColor
+    }
+
+    // made the first time the pointer is over it
+    onHoveredChanged: if (hovered && tip !== "") tooltip.get()
+    Lazy {
+        id: tooltip
+        sourceComponent: AppToolTip {
+            text: control.tip
+            shown: control.hovered && control.tip !== ""
         }
     }
 }

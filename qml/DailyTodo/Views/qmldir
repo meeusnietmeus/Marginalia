@@ -5,7 +5,9 @@ DayView 1.0 DayView.qml
 DayDelegate 1.0 DayDelegate.qml
 DayHeader 1.0 DayHeader.qml
 WeekSeparator 1.0 WeekSeparator.qml
+Ruler 1.0 Ruler.qml
 TodoRow 1.0 TodoRow.qml
+TodoMenu 1.0 TodoMenu.qml
 AddGap 1.0 AddGap.qml
 AddTodoBox 1.0 AddTodoBox.qml
 AddArrow 1.0 AddArrow.qml
@@ -59,6 +61,7 @@ StatusMenuItem 1.0 StatusMenuItem.qml
 NoteTextArea 1.0 NoteTextArea.qml
 ReferencePicker 1.0 ReferencePicker.qml
 ReferenceText 1.0 ReferenceText.qml
+LinkUnderlines 1.0 LinkUnderlines.qml
 BacklogPanel 1.0 BacklogPanel.qml
 ProgressOutline 1.0 ProgressOutline.qml
 CapsLabel 1.0 CapsLabel.qml

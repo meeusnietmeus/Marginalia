@@ -280,7 +280,7 @@ Item {
                     anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     visible: row.chosen
-                    source: Theme.iconSave
+                    source: Theme.iconCheck
                     sourceSize: Qt.size(14, 14)
                     color: Theme.ringDone
                 }

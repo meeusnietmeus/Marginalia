@@ -40,6 +40,7 @@ Item {
         FoundMark { id: found; parent: dayList.contentItem }
         anchors.fill: parent
         clip: true
+        cacheBuffer: 700                       // days are made a little ahead, in spare time
         model: view.controller ? view.controller.days : null
         topMargin: 12
         bottomMargin: 68                       // room for the graph line to fade out after the last day

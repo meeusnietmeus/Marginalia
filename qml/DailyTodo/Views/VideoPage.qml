@@ -191,8 +191,7 @@ Item {
             onTriggered: view.session.moveToGlobal(localMenu.entry.noteId)
         }
         AppMenuItem {
-            visible: localMenu.entry !== null && !localMenu.entry.isAnswer && !(localMenu.entry.isQuestion && localMenu.entry.answered)
-            height: visible ? implicitHeight : 0
+            shown: localMenu.entry !== null && !localMenu.entry.isAnswer && !(localMenu.entry.isQuestion && localMenu.entry.answered)
             text: localMenu.entry && localMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
             onTriggered: view.session.setQuestion(localMenu.entry.noteId, !localMenu.entry.isQuestion)
         }
@@ -215,8 +214,7 @@ Item {
             onTriggered: timePrompt.ask(globalMenu.entry.noteId, false)
         }
         AppMenuItem {
-            visible: globalMenu.entry !== null && !globalMenu.entry.isAnswer && !(globalMenu.entry.isQuestion && globalMenu.entry.answered)
-            height: visible ? implicitHeight : 0
+            shown: globalMenu.entry !== null && !globalMenu.entry.isAnswer && !(globalMenu.entry.isQuestion && globalMenu.entry.answered)
             text: globalMenu.entry && globalMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
             onTriggered: view.session.setQuestion(globalMenu.entry.noteId, !globalMenu.entry.isQuestion)
         }
@@ -261,16 +259,11 @@ Item {
                     content: timePrompt.typed >= 0 ? "= " + view.controller.timestampLabel(timePrompt.typed) : ""
                 }
             }
-            RowLayout {
-                spacing: 8
-                Item { Layout.fillWidth: true }
-                AppButton { text: "Cancel"; onClicked: timePrompt.close() }
-                AppButton {
-                    text: "Move"
-                    filled: true
-                    enabled: timePrompt.typed >= 0
-                    onClicked: timePrompt.confirm()
-                }
+            DialogButtons {
+                acceptText: "Move"
+                acceptEnabled: timePrompt.typed >= 0
+                onAccepted: timePrompt.confirm()
+                onCancelled: timePrompt.close()
             }
         }
     }

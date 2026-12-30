@@ -9,17 +9,7 @@ import DailyTodo.Controls
 AppDialog {
     id: dialog
 
-    property bool showExport: true
-    property real pdfScrollSpeed: 1.5
-    property bool backupOnClose: false
-    property int backupKeep: 10               // 0: keep them all
-    property bool holidayLook: false
-
-    signal holidayLookToggled(bool on)
-    signal exportClicked()
-    signal pdfScrollSpeedPicked(real speed)
-    signal backupOnCloseToggled(bool on)
-    signal backupKeepPicked(int keep)
+    required property var controller
 
     width: Math.min(parent.width - 40, Math.max(480, parent.width * 0.4))
     height: Math.min(implicitHeight, parent.height - 40)
@@ -35,17 +25,7 @@ AppDialog {
             width: scroll.availableWidth
             spacing: 18
 
-            RowLayout {
-                DialogTitle {
-                    text: "Settings"
-                    Layout.fillWidth: true
-                }
-                IconButton {
-                    iconSource: Theme.iconClose
-                    fallbackText: "×"
-                    onClicked: dialog.close()
-                }
-            }
+            DialogHeader { title: "Settings"; onCloseClicked: dialog.close() }
 
             // ---- the holiday look ----
             SettingsSection {
@@ -56,8 +36,8 @@ AppDialog {
                     label: "Holiday look"
                     hint: "Winter colours, a string of lights and a little snow"
                     AppCheckBox {
-                        checked: dialog.holidayLook
-                        onToggled: dialog.holidayLookToggled(checked)
+                        checked: dialog.controller.holidayLook
+                        onToggled: dialog.controller.setHolidayLook(checked)
                     }
                 }
             }
@@ -78,7 +58,7 @@ AppDialog {
                             Layout.fillWidth: true
                         }
                         ContentText {
-                            content: dialog.pdfScrollSpeed.toFixed(1) + "×"
+                            content: dialog.controller.pdfScrollSpeed.toFixed(1) + "×"
                             font.pixelSize: 13
                             font.bold: true
                             color: Theme.text
@@ -98,8 +78,8 @@ AppDialog {
                         to: 4
                         stepSize: 0.1
                         snapMode: Slider.SnapAlways
-                        value: dialog.pdfScrollSpeed
-                        onMoved: dialog.pdfScrollSpeedPicked(value)
+                        value: dialog.controller.pdfScrollSpeed
+                        onMoved: dialog.controller.setPdfScrollSpeed(value)
 
                         background: Rectangle {
                             x: speedSlider.leftPadding
@@ -138,31 +118,31 @@ AppDialog {
                     label: "Back up when the app closes"
                     hint: "A new backup every time you quit"
                     AppCheckBox {
-                        checked: dialog.backupOnClose
-                        onToggled: dialog.backupOnCloseToggled(checked)
+                        checked: dialog.controller.backupOnClose
+                        onToggled: dialog.controller.setBackupOnClose(checked)
                     }
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.hairline }
+                Divider {}
                 SettingsRow {
                     label: "Backups to keep"
-                    hint: dialog.backupKeep === 0 ? "Unlimited: none are ever removed"
+                    hint: dialog.controller.backupKeep === 0 ? "Unlimited: none are ever removed"
                                                   : "When there are more, the oldest is removed"
                     NumberField {
-                        value: dialog.backupKeep
+                        value: dialog.controller.backupKeep
                         from: 0
                         to: 999
-                        onValueModified: (value) => dialog.backupKeepPicked(value)
+                        onValueModified: (value) => dialog.controller.setBackupKeep(value)
                     }
                 }
-                Rectangle { visible: dialog.showExport; Layout.fillWidth: true; height: 1; color: Theme.hairline }
+                Divider { visible: dialog.controller.canBackup }
                 SettingsRow {
-                    visible: dialog.showExport
+                    visible: dialog.controller.canBackup
                     label: "Manual backup"
                     hint: "Save a backup right now"
                     AppButton {
                         text: "Back up now"
                         filled: true
-                        onClicked: dialog.exportClicked()
+                        onClicked: dialog.controller.exportBackup()
                     }
                 }
             }

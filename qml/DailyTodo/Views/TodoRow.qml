@@ -1,88 +1,74 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Controls.impl  // IconImage
 import QtQuick.Layouts
 import DailyTodo.Style
 import DailyTodo.Controls
 
-// One todo: checkbox, text (right-click: Copy / Edit / its flags / moves), inline editor and row
-// actions. A priority todo has an ember flag in front of its text; one in progress a half-filled
-// amber checkbox.
-// Doesn't talk to the backend itself; it only emits signals.
+// One todo: checkbox, text (right-click: TodoMenu), inline editor and row actions. A priority todo
+// has an ember flag in front of its text; one in progress a half-filled amber checkbox.
+// Only what every row shows is made with it: the menu, the editor and the calendar are made when
+// they are first used (see Lazy). A day scrolling into view makes all its rows at once.
 RowLayout {
     id: row
 
+    required property var controller
     property var todo: ({ id: -1, text: "", done: false, priority: false, inProgress: false })
-    readonly property bool priority: todo.priority === true
-    readonly property bool inProgress: todo.inProgress === true && !todo.done
     property bool muted: false             // e.g. a past day: dimmer text
     property bool canMoveToToday: false
-    property bool editing: false
     property bool inBacklog: false         // a todo without a date: the menu offers the opposite move
-    readonly property bool menuOpen: todoMenu.visible || (pickerLoader.item !== null && pickerLoader.item.opened)
-    property var controller: null          // for rendering and picking @resources / !tags
-    property string editOriginal: ""
 
-    signal moveToBacklogRequested()
-    signal moveToDayRequested(string iso)  // the user picked a day on the calendar
-    signal doneToggled(bool done)
-    signal priorityToggled(bool priority)
-    signal inProgressToggled(bool inProgress)
-    signal edited(string text)             // only emitted when the text actually changed
-    signal copyRequested()
-    signal moveToTodayRequested()
-    signal deleteRequested()
+    readonly property bool priority: todo.priority === true
+    readonly property bool inProgress: todo.inProgress === true && !todo.done
+    property bool editing: false
+    readonly property bool menuOpen: (menu.item !== null && menu.item.visible)
+                                     || (picker.item !== null && picker.item.opened)
+
+    // What can be done with the todo (TodoMenu, the checkbox, the editor).
+    function setDone(done) { controller.setDone(todo.id, done) }
+    function setPriority(on) { controller.setPriority(todo.id, on) }
+    function setInProgress(on) { controller.setInProgress(todo.id, on) }
+    function copy() { controller.copyText(controller.toEditText(todo.text)) }
+    function remove() { controller.deleteTodo(todo.id) }
+    function moveToToday() { controller.moveToToday(todo.id) }
+    function moveToBacklog() { controller.moveToBacklog(todo.id) }
+    function askForDay() {
+        const range = controller.timelineRange()
+        picker.get().ask(null, range.min, range.max)
+    }
+    function startEdit() {
+        editing = true
+        editor.get().start(controller.toEditText(todo.text))
+    }
 
     Layout.fillWidth: true
     spacing: 4
 
-    function startEdit() {
-        editing = true
-        // the edit form shows @{Name} instead of the stored @{id|Name}
-        editOriginal = controller ? controller.toEditText(todo.text) : todo.text
-        editField.text = editOriginal
-        Qt.callLater(function () {
-            editField.grabFocus()
-            editField.selectAll()
-        })
-    }
-    function commitEdit() {
-        const t = editField.text.trim()
-        const changed = t.length > 0 && t !== editOriginal
-        editing = false
-        if (changed)
-            row.edited(t)
-    }
-    function cancelEdit() {
-        editing = false
-    }
-    function askForDay() {
-        if (pickerLoader.item) {
-            const range = controller.timelineRange()
-            pickerLoader.item.ask(null, range.min, range.max)
-        } else {
-            pickerLoader.active = true
-        }
-    }
+    // The row now shows another todo (one above it went away): an edit doesn't move along.
+    readonly property int todoId: todo.id
+    onTodoIdChanged: editing = false
 
     AppCheckBox {
         checked: row.todo.done
         inProgress: row.inProgress
-        onToggled: row.doneToggled(checked)
+        onToggled: row.setDone(checked)
     }
 
     // a priority: an ember flag in front of the text
-    IconImage {
-        visible: row.priority && !row.editing
+    Loader {
+        active: row.priority && !row.editing
+        visible: active
         Layout.alignment: Qt.AlignVCenter
         Layout.leftMargin: 2
-        source: Theme.iconFlag
-        sourceSize: Qt.size(13, 13)
-        color: row.todo.done ? Qt.alpha(Theme.priority, 0.45) : Theme.priority
+        sourceComponent: IconImage {
+            source: Theme.iconFlag
+            sourceSize: Qt.size(13, 13)
+            color: row.todo.done ? Qt.alpha(Theme.priority, 0.45) : Theme.priority
+        }
     }
 
     // ---- normal view ----
     ReferenceText {
+        id: label
         visible: !row.editing
         Layout.fillWidth: true
         source: row.todo.text
@@ -94,136 +80,99 @@ RowLayout {
 
         ClickHandler {
             acceptedButtons: Qt.RightButton
-            onTapped: (eventPoint) => todoMenu.popup(eventPoint.position)
-        }
-        CrudMenu {
-            id: todoMenu
-            onEditTriggered: row.startEdit()
-            onDeleteTriggered: row.deleteRequested()
-            topBefore: [
-                MenuIconButton {
-                    text: "Copy"
-                    iconSource: Theme.iconCopy
-                    onTriggered: row.copyRequested()
-                }
-            ]
-
-            // its flags, each a switch in its own colour
-            AppMenuToggle {
-                text: "Priority"
-                iconSource: Theme.iconFlag
-                tint: Theme.priority
-                active: row.priority
-                onSwitched: (on) => row.priorityToggled(on)
-            }
-            AppMenuToggle {
-                text: "In progress"
-                iconSource: Theme.iconProgress
-                tint: Theme.inProgress
-                active: row.inProgress
-                onSwitched: (on) => row.inProgressToggled(on)
-            }
-            AppMenuSeparator {}
-
-            AppMenuItem {
-                visible: row.canMoveToToday
-                height: visible ? implicitHeight : 0
-                text: "Move to today"
-                iconSource: Theme.iconMoveToToday
-                onTriggered: row.moveToTodayRequested()
-            }
-            // A backlog todo can only go to the timeline; a dated one to the backlog or another day.
-            AppMenuItem {
-                visible: !row.inBacklog
-                height: visible ? implicitHeight : 0
-                text: "Move to backlog"
-                iconSource: Theme.iconInbox
-                onTriggered: row.moveToBacklogRequested()
-            }
-            AppMenuItem {
-                text: row.inBacklog ? "Move to timeline..." : "Move to..."
-                iconSource: Theme.iconCalendar
-                onTriggered: row.askForDay()
-            }
+            onTapped: (eventPoint) => menu.get().popup(label, eventPoint.position)
         }
     }
 
-    // The calendar for "Move to...", created the first time it is needed.
-    Loader {
-        id: pickerLoader
-        active: false
-        visible: false                     // takes no room in the row; the calendar is a popup
+    Lazy { id: menu; sourceComponent: TodoMenu { todoRow: row } }
+    Lazy {                                     // the calendar for "Move to..."
+        id: picker
         sourceComponent: DatePicker {
             title: "Move to which day?"
-            onPicked: (payload, iso) => row.moveToDayRequested(iso)
-        }
-        onLoaded: {
-            const range = row.controller.timelineRange()
-            item.ask(null, range.min, range.max)
+            onPicked: (payload, iso) => row.controller.moveToTimeline(row.todo.id, iso)
         }
     }
 
-    // ---- edit view (Enter = save, Esc = cancel) ----
+    // ---- edit view ----
     // Multiline and growable: Enter saves, Shift+Enter starts a new line, Esc cancels.
-    NoteTextArea {
-        id: editField
+    Lazy {
+        id: editor
         visible: row.editing
         Layout.fillWidth: true
-        lines: 1
-        autoGrow: true
-        enterSubmits: true
-        references: row.controller
-        onSubmitted: row.commitEdit()
-        onCancelled: row.cancelEdit()
-    }
-    IconButton {
-        visible: row.editing
-        filled: true
-        iconSource: Theme.iconSave
-        fallbackText: "✓"
-        onClicked: row.commitEdit()
-    }
-    IconButton {
-        visible: row.editing
-        iconSource: Theme.iconCancel
-        fallbackText: "✕"
-        onClicked: row.cancelEdit()
+        sourceComponent: RowLayout {
+            spacing: row.spacing
+            property string original           // what it started with: saved only when that changed
+
+            function start(text) {
+                original = text
+                field.text = text
+                field.grabFocus()
+                field.selectAll()
+            }
+            function save() {
+                const text = field.text.trim()
+                row.editing = false
+                if (text !== "" && text !== original) row.controller.editTodo(row.todo.id, text)
+            }
+
+            NoteTextArea {
+                id: field
+                Layout.fillWidth: true
+                lines: 1
+                autoGrow: true
+                enterSubmits: true
+                references: row.controller
+                onSubmitted: parent.save()
+                onCancelled: row.editing = false
+            }
+            IconButton {
+                filled: true
+                iconSource: Theme.iconCheck
+                onClicked: parent.save()
+            }
+            IconButton {
+                iconSource: Theme.iconCancel
+                onClicked: row.editing = false
+            }
+        }
     }
 
     // ---- row actions ----
     // A missed todo: a quiet "Today" chip that appears while the row is hovered.
-    Rectangle {
-        id: todayChip
-        visible: !row.editing && row.canMoveToToday
+    Loader {
+        active: row.canMoveToToday && !row.editing
+        visible: active
         Layout.alignment: Qt.AlignVCenter
-        implicitWidth: chipRow.implicitWidth + 16
-        implicitHeight: 24
-        radius: height / 2
-        color: Qt.alpha(Theme.warning, chipHover.hovered ? 0.2 : 0.1)
-        border.width: 1
-        border.color: Qt.alpha(Theme.warning, chipHover.hovered ? 0.7 : 0.35)
-        opacity: rowHover.hovered || chipHover.hovered || row.menuOpen ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: 120 } }
+        sourceComponent: Rectangle {
+            implicitWidth: chipRow.implicitWidth + 16
+            implicitHeight: 24
+            radius: height / 2
+            color: Qt.alpha(Theme.warning, chipHover.hovered ? 0.2 : 0.1)
+            border.width: 1
+            border.color: Qt.alpha(Theme.warning, chipHover.hovered ? 0.7 : 0.35)
+            opacity: rowHover.hovered || chipHover.hovered || row.menuOpen ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: 120 } }
 
-        Row {
-            id: chipRow
-            anchors.centerIn: parent
-            spacing: 5
-            IconImage {
-                anchors.verticalCenter: parent.verticalCenter
-                source: Theme.iconMoveToToday
-                sourceSize: Qt.size(13, 13)
-                color: Theme.warning
+            Row {
+                id: chipRow
+                anchors.centerIn: parent
+                spacing: 5
+                IconImage {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: Theme.iconMoveToToday
+                    sourceSize: Qt.size(13, 13)
+                    color: Theme.warning
+                }
+                CapsLabel {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Today"
+                    color: Theme.warning
+                }
             }
-            CapsLabel {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Today"
-                color: Theme.warning
-            }
+            HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
+            ClickHandler { onTapped: row.moveToToday() }
         }
-        HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
-        ClickHandler { onTapped: row.moveToTodayRequested() }
     }
     HoverHandler { id: rowHover }
 }

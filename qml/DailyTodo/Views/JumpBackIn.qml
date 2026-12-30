@@ -29,15 +29,18 @@ Item {
         id: heading
         x: 12
         height: 56
+        width: Math.min(implicitWidth, howMany.x - x - 8)
         text: "Jump back in"
     }
     Row {
+        id: howMany
         anchors.right: parent.right
         anchors.rightMargin: 12
         anchors.verticalCenter: heading.verticalCenter
         spacing: 8
         CapsLabel {
             anchors.verticalCenter: parent.verticalCenter
+            visible: panel.width > 260           // (a narrow window: the number alone)
             text: "Show"
             color: Theme.textFaint
         }

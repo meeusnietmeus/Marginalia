@@ -147,7 +147,9 @@ QtObject {
     // ---- icons (drop your own files into the icons/ folder next to this file) ----
     readonly property url iconAdd: Qt.resolvedUrl("icons/add.svg")
     readonly property url iconPlus: Qt.resolvedUrl("icons/plus.svg")
-    readonly property url iconSave: Qt.resolvedUrl("icons/save.svg")
+    readonly property url iconCheck: Qt.resolvedUrl("icons/check.svg")
+    readonly property url iconCheckBold: Qt.resolvedUrl("icons/check-bold.svg")          // for very small ones
+    readonly property url iconSubTag: Qt.resolvedUrl("icons/corner-down-right.svg")
     readonly property url iconCancel: Qt.resolvedUrl("icons/cancel.svg")
     readonly property url iconClockAlert: Qt.resolvedUrl("icons/clock-alert.svg")
     readonly property url iconTrash: Qt.resolvedUrl("icons/trash.svg")

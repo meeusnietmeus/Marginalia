@@ -1,26 +1,20 @@
 import QtQuick
-import QtQuick.Controls.impl  // IconImage
 import QtQuick.Effects
 import DailyTodo.Style
 import DailyTodo.Controls
 
-// A tag as a small raised chip. With `selectable` it toggles (used when picking tags for a
-// resource): selected, it turns green and shows a tick.
+// A tag as a small raised chip, with a right-click menu.
 Item {
     id: pill
 
     property string text
-    property bool selectable: false
-    property bool selected: false
-    property bool menuEnabled: false          // right-click: Edit / Delete
-    readonly property bool menuOpen: menu.visible
+    readonly property bool menuOpen: menu.item !== null && menu.item.visible
 
-    signal toggled()
     signal addChildRequested()
     signal editRequested()
     signal deleteRequested()
 
-    implicitWidth: row.implicitWidth + 22
+    implicitWidth: label.implicitWidth + 22
     implicitHeight: 26
 
     RectangularShadow {
@@ -35,17 +29,10 @@ Item {
         anchors.fill: parent
         radius: height / 2
         gradient: Gradient {
-            GradientStop {
-                position: 0
-                color: pill.selected ? Qt.tint(Theme.panelRaised, Qt.alpha(Theme.ringDone, 0.35))
-                                     : Qt.lighter(Theme.panelRaised, hover.hovered ? 1.14 : 1.06)
-            }
-            GradientStop {
-                position: 1
-                color: pill.selected ? Qt.tint(Theme.panel, Qt.alpha(Theme.ringDone, 0.25)) : Theme.panel
-            }
+            GradientStop { position: 0; color: Qt.lighter(Theme.panelRaised, hover.hovered ? 1.14 : 1.06) }
+            GradientStop { position: 1; color: Theme.panel }
         }
-        border.color: pill.selected ? Qt.alpha(Theme.ringDone, 0.6) : Theme.hairlineStrong
+        border.color: Theme.hairlineStrong
         Rectangle {                              // light along the top edge
             x: parent.radius * 0.7
             y: 1
@@ -55,42 +42,29 @@ Item {
         }
     }
 
-    Row {
-        id: row
+    ContentText {
+        id: label
         anchors.centerIn: parent
-        spacing: 5
-        IconImage {
-            visible: pill.selected
-            anchors.verticalCenter: parent.verticalCenter
-            source: Theme.iconSave
-            sourceSize: Qt.size(12, 12)
-            color: Theme.ringDone
-        }
-        ContentText {
-            id: label
-            anchors.verticalCenter: parent.verticalCenter
-            content: pill.text
-            font.pixelSize: 12
-            color: pill.selected ? Theme.text : Theme.textMuted
-        }
+        content: pill.text
+        font.pixelSize: 12
+        color: Theme.textMuted
     }
 
-    HoverHandler { id: hover; cursorShape: pill.selectable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-    ClickHandler { enabled: pill.selectable; onTapped: pill.toggled() }
-
+    HoverHandler { id: hover }
     ClickHandler {
-        enabled: pill.menuEnabled
         acceptedButtons: Qt.RightButton
-        onTapped: (eventPoint) => menu.popup(eventPoint.position)
+        onTapped: (eventPoint) => menu.get().popup(pill, eventPoint.position)
     }
-    CrudMenu {
+    Lazy {
         id: menu
-        onEditTriggered: pill.editRequested()
-        onDeleteTriggered: pill.deleteRequested()
-        AppMenuItem {
-            text: "Add sub-tag"
-            iconSource: Theme.iconAdd
-            onTriggered: pill.addChildRequested()
+        sourceComponent: CrudMenu {
+            onEditTriggered: pill.editRequested()
+            onDeleteTriggered: pill.deleteRequested()
+            AppMenuItem {
+                text: "Add sub-tag"
+                iconSource: Theme.iconAdd
+                onTriggered: pill.addChildRequested()
+            }
         }
     }
 }

@@ -25,17 +25,7 @@ AppDialog {
     contentItem: ColumnLayout {
         spacing: 12
 
-        RowLayout {
-            DialogTitle {
-                text: "Presentation info"
-                Layout.fillWidth: true
-            }
-            IconButton {
-                iconSource: Theme.iconClose
-                fallbackText: "×"
-                onClicked: dialog.close()
-            }
-        }
+        DialogHeader { title: "Presentation info"; onCloseClicked: dialog.close() }
 
         ScrollView {
             Layout.fillWidth: true

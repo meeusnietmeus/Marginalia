@@ -1,6 +1,7 @@
 module DailyTodo.Controls
 singleton TextLayers 1.0 TextLayers.qml
 ContentText 1.0 ContentText.qml
+Lazy 1.0 Lazy.qml
 AppButton 1.0 AppButton.qml
 IconButton 1.0 IconButton.qml
 RowActionButton 1.0 RowActionButton.qml
@@ -25,6 +26,9 @@ Surface 1.0 Surface.qml
 Well 1.0 Well.qml
 AppDialog 1.0 AppDialog.qml
 DialogTitle 1.0 DialogTitle.qml
+DialogHeader 1.0 DialogHeader.qml
+DialogButtons 1.0 DialogButtons.qml
+Divider 1.0 Divider.qml
 QuietCard 1.0 QuietCard.qml
 GlassPanel 1.0 GlassPanel.qml
 ClickHandler 1.0 ClickHandler.qml

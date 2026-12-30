@@ -32,7 +32,7 @@ Rectangle {
         input.forceActiveFocus()
     }
 
-    height: addRow.implicitHeight + 16
+    implicitHeight: addRow.implicitHeight + 16
     radius: Theme.cardRadius + 4
     color: "transparent"                   // the glass paints the background
 
@@ -83,7 +83,6 @@ Rectangle {
         IconButton {
             filled: true
             iconSource: Theme.iconAdd
-            fallbackText: "+"
             enabled: input.text.trim().length > 0
             onClicked: box.submit()
         }
