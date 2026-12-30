@@ -244,6 +244,12 @@ brings the running window to the front instead of opening a second one.
   Use `ContentText { content: ... }` for any label and `ReferenceText` for text with links to click; a bare
   `Text` is only for fixed words (a test checks this). New markup is a layer there, and then works
   everywhere. Text out of a document is `literal`: only its search marks are drawn.
+- **Startup animation:** `Views/GrowthRings.qml`, one shader (`shaders/growthrings.frag`): tree rings grow
+  out of a spark while the name is written, then they burst open and the app shows through. It lies over
+  the finished window, so any key or click can skip straight to the app. `app.py`
+  decides whether it plays: not when the app is started by a link, when it is switched off in Global
+  settings > Appearance, or when Windows' own animation effects are off. Its `UniformAnimator`s run on the
+  render thread, so it stays smooth while the app is busy, and it is unloaded when it is over.
 - **Holiday look:** a seasonal layer over all of this, switched in Global settings > Appearance: its
   colours are in `Style/Holiday.qml` (`Theme` takes them while it is on), its lights, trees and snow
   in `Views/HolidayDecor.qml`. It came in one commit, so reverting that commit removes it.

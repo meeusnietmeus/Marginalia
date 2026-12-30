@@ -141,6 +141,7 @@ class TodoController(QObject):
     notify = Signal(str)  # short messages for the UI to show as a toast
     workspaceChanged = Signal()
     holidayLookChanged = Signal()
+    startupAnimationChanged = Signal()
     backupSettingsChanged = Signal()
     workspaceFolderChanged = Signal()  # the active workspace's folder was moved
     todoOrderChanged = Signal()  # the sort order of the timeline or the backlog (or "done last")
@@ -1717,6 +1718,23 @@ class TodoController(QObject):
             self._holiday_look = on
             self._preferences.save_app(self.HOLIDAY_LOOK_KEY, "1" if on else "0")
             self.holidayLookChanged.emit()
+
+    # ---- the startup animation (qml/DailyTodo/Views/GrowthRings.qml): on until it is switched off ----
+    STARTUP_ANIMATION_KEY = "startup_animation"
+    _startup_animation: bool | None = None
+
+    @Property(bool, notify=startupAnimationChanged)
+    def startupAnimation(self) -> bool:
+        if self._startup_animation is None:
+            self._startup_animation = self._preferences.app(self.STARTUP_ANIMATION_KEY) != "0"
+        return self._startup_animation
+
+    @Slot(bool)
+    def setStartupAnimation(self, on: bool) -> None:
+        if on != self.startupAnimation:
+            self._startup_animation = on
+            self._preferences.save_app(self.STARTUP_ANIMATION_KEY, "1" if on else "0")
+            self.startupAnimationChanged.emit()
 
     def _make_backup(self) -> Path:
         """Back up into the backup folder, then drop the oldest ones. Raises RepositoryError / OSError."""

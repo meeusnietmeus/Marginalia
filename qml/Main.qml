@@ -17,6 +17,7 @@ ApplicationWindow {
     required property var controller
     Binding { target: TextLayers; property: "engine"; value: root.controller }   // (it draws all text)
     property string appTitle: "Marginalia"
+    property bool intro: false                // start with the startup animation (GrowthRings)
     // Takes over the window's title bar (Windows only, see window_chrome.py): null or not
     // `active` keeps the normal one.
     property var chrome: null
@@ -166,6 +167,7 @@ ApplicationWindow {
 
     // Called from Python when another start of the app hands this one a link (see instance.py).
     function bringToFront() {
+        root.intro = false                    // (straight to what the link shows)
         if (root.visibility === Window.Minimized || root.visibility === Window.Hidden)
             root.showNormal()
         root.raise()
@@ -513,6 +515,22 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
         maximumWidth: root.width - 40
+    }
+
+    // The startup animation, over everything (so next to the header, not in the content below it).
+    Loader {
+        parent: root.header.parent
+        anchors.fill: parent
+        z: 1000
+        active: root.intro
+        sourceComponent: GrowthRings {
+            page: root.contentItem
+            header: root.header
+            onFinished: {
+                if (activeFocus) root.contentItem.forceActiveFocus()
+                root.intro = false
+            }
+        }
     }
 
     // Local files can disappear while the app is open: re-check them when the window is focused again.
