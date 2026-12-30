@@ -5,7 +5,7 @@ import DailyTodo.Style
 
 // Pill-shaped text button. Plain by default: a soft wash on hover. `active` (the selected nav link,
 // an open filter) and `raised` stand it up as a small raised pill; `filled` makes it the green
-// primary action, raised as well. Pressing a raised button pushes it down a little.
+// primary action, raised as well. Pressing a raised button pushes it down a little. `tip` is its tooltip.
 Button {
     id: control
 
@@ -14,6 +14,7 @@ Button {
     property bool active: false          // shown as selected (e.g. the current nav link)
     property bool raised: filled || active
     property color textColor: filled ? Theme.accentText : Theme.text
+    property string tip
 
     hoverEnabled: true
     implicitHeight: compact ? 28 : Theme.controlHeight
@@ -25,6 +26,16 @@ Button {
     opacity: enabled ? 1 : 0.45
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+    // made the first time the pointer is over it
+    onHoveredChanged: if (hovered && tip !== "") tooltip.get()
+    Lazy {
+        id: tooltip
+        sourceComponent: AppToolTip {
+            text: control.tip
+            shown: control.hovered && control.tip !== ""
+        }
+    }
 
     contentItem: ContentText {
         content: control.text

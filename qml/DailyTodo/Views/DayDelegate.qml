@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import DailyTodo.Style
 import DailyTodo.Controls
@@ -43,7 +42,7 @@ Item {
 
     // ---- floating "add todo" state ----
     property bool addRequested: false              // set by clicking the arrow / gap
-    readonly property bool addOpen: addRequested || addBox.text.length > 0
+    readonly property bool addOpen: addRequested || (addBox.item !== null && addBox.item.text.length > 0)
     // The gaps react to the pointer only while the box is closed, and never on past (missed)
     // days. While the box is open a click on a gap is just a click "somewhere else" and
     // closes an empty box like any other outside click.
@@ -57,7 +56,7 @@ Item {
     readonly property real boxX: card.x + column.anchors.leftMargin
     property real boxY: card.y + column.anchors.topMargin + todosArea.y + todosArea.height
     Behavior on boxY {
-        enabled: addBox.visible
+        enabled: addBox.item !== null && addBox.item.visible
         NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
     }
 
@@ -83,20 +82,23 @@ Item {
             return
         revealTimer.stop()
         hoverGap = null
+        addBox.get()
         addRequested = true
         // Deferred: the tap that got us here is still being delivered, and the
         // window-level tap handler would otherwise take the focus right back.
         Qt.callLater(function () {
             if (!addRequested)
                 return            // closed again in the meantime: never focus a hidden box
-            addBox.focusInput()
+            addBox.get().focusInput()
             day.revealRequested(addBox)
         })
     }
 
     onHoverGapChanged: {
-        if (hoverGap)
+        if (hoverGap) {
             arrowY = hoverGap.mapToItem(day, 0, hoverGap.height / 2).y
+            arrow.get()
+        }
     }
 
     Timer {
@@ -118,9 +120,14 @@ Item {
         done: day.doneCount
     }
 
-    AddArrow {
-        shown: day.hoverGap !== null && !day.addOpen
-        centerY: day.arrowY
+    // The arrow and the add box are made the first time the pointer rests on a gap / the box opens.
+    Lazy {
+        id: arrow
+        visible: true
+        sourceComponent: AddArrow {
+            shown: day.hoverGap !== null && !day.addOpen
+            centerY: day.arrowY
+        }
     }
 
     WeekSeparator {
@@ -132,14 +139,16 @@ Item {
     }
 
     // Today lies on a slightly raised panel, so it stands out from the days around it.
-    Surface {
-        visible: day.isToday
+    Loader {
+        active: day.isToday
         x: card.x + 4
         y: card.y - 2
         width: card.width - 8
         height: card.height + Theme.todoGap - 2
-        radius: 14
-        topColor: Qt.lighter(Theme.panelRaised, 1.04)
+        sourceComponent: Surface {
+            radius: 14
+            topColor: Qt.lighter(Theme.panelRaised, 1.04)
+        }
     }
 
     // Day content. Unstyled on purpose: it only gives the column its size and padding.
@@ -182,13 +191,15 @@ Item {
                 Layout.fillWidth: true
                 spacing: 0
 
+                // By number, not by the list itself: that would make every row anew whenever one
+                // todo changes.
                 Repeater {
                     id: todoRepeater
-                    model: day.todos
+                    model: day.todos.length
                     delegate: ColumnLayout {
                         id: todoItem
                         required property int index
-                        required property var modelData
+                        readonly property var todo: day.todos[index] || todoRow.todo   // (none: about to go)
                         property alias todoRow: todoRow
                         Layout.fillWidth: true
                         spacing: 0
@@ -196,18 +207,9 @@ Item {
                         TodoRow {
                             id: todoRow
                             controller: day.controller
-                            onMoveToBacklogRequested: day.controller.moveToBacklog(todoItem.modelData.id)
-                            onMoveToDayRequested: (iso) => day.controller.moveToTimeline(todoItem.modelData.id, iso)
-                            todo: todoItem.modelData
+                            todo: todoItem.todo
                             muted: day.isPast
-                            canMoveToToday: day.isPast && !todoItem.modelData.done
-                            onDoneToggled: (done) => day.controller.setDone(todoItem.modelData.id, done)
-                            onPriorityToggled: (on) => day.controller.setPriority(todoItem.modelData.id, on)
-                            onInProgressToggled: (on) => day.controller.setInProgress(todoItem.modelData.id, on)
-                            onEdited: (text) => day.controller.editTodo(todoItem.modelData.id, text)
-                            onCopyRequested: day.controller.copyText(day.controller.toEditText(todoItem.modelData.text))
-                            onMoveToTodayRequested: day.controller.moveToToday(todoItem.modelData.id)
-                            onDeleteRequested: day.controller.deleteTodo(todoItem.modelData.id)
+                            canMoveToToday: day.isPast && !todo.done
                         }
 
                         AddGap {
@@ -240,21 +242,26 @@ Item {
 
     // Floats in the overlay layer (not in any layout), so opening it never resizes the day
     // or moves the list, and it can float over the next day.
-    AddTodoBox {
+    Lazy {
         id: addBox
-        controller: day.controller
         parent: day.overlay
+        visible: true
         // delegate coordinates -> overlay coordinates; re-evaluated on scroll / relayout
         x: day.mapToItem(day.overlay, day.boxX, 0).x
         y: {
+            if (!active) return 0
             day.listView.contentY; day.y; day.height
             return day.mapToItem(day.overlay, 0, day.boxY).y
         }
         width: card.width - column.anchors.leftMargin - column.anchors.rightMargin
-        open: day.addOpen
-        backdrop: day.listView
-        backdropTracking: [day.listView.contentY, x, y]
-        onSubmitted: (text) => day.controller.addTodo(day.dateIso, text)
-        onDismissed: day.addRequested = false
+        sourceComponent: AddTodoBox {
+            controller: day.controller
+            backdrop: day.listView
+            backdropTracking: [day.listView.contentY, addBox.x, addBox.y]
+            onSubmitted: (text) => day.controller.addTodo(day.dateIso, text)
+            onDismissed: day.addRequested = false
+        }
+        // (bound only now: it fades in, instead of being made open)
+        onLoaded: item.open = Qt.binding(() => day.addOpen)
     }
 }

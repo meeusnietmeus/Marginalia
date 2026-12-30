@@ -20,6 +20,7 @@ RowActionButton {
         return null
     }
 
+    tip: text
     Layout.fillWidth: true
     Layout.preferredHeight: 32
     onClicked: {
@@ -28,10 +29,5 @@ RowActionButton {
         // After this click has been fully delivered, so what the action focuses (an editor) can't
         // be undone by the tail of the same click.
         Qt.callLater(button.triggered)
-    }
-
-    AppToolTip {
-        text: button.text
-        shown: button.hovered && button.text !== ""
     }
 }

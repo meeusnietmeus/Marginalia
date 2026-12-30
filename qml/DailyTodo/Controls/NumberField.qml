@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import DailyTodo.Style
 
 // A small whole number to choose, in an inset pill: [ −  4  + ]. Type it, click − / +, or scroll

@@ -50,10 +50,6 @@ AppDialog {
         importable = n
         outside = out
     }
-    function toggleTag(id) {
-        const i = selectedTags.indexOf(id)
-        selectedTags = i >= 0 ? selectedTags.filter(t => t !== id) : selectedTags.concat([id])
-    }
     function doImport() {
         const items = []
         for (let i = 0; i < rows.count; i++) {
@@ -74,10 +70,6 @@ AppDialog {
         outside = 0
         open()
         if (paths && paths.length > 0) addPaths(paths)
-    }
-    function openPicker() {
-        openWith([])
-        filePicker.open()
     }
 
     width: Math.min(parent.width - 40, Math.max(540, parent.width * 0.4))
@@ -100,17 +92,7 @@ AppDialog {
     contentItem: ColumnLayout {
         spacing: 14
 
-        RowLayout {
-            DialogTitle {
-                text: "Import files"
-                Layout.fillWidth: true
-            }
-            IconButton {
-                iconSource: Theme.iconClose
-                fallbackText: "×"
-                onClicked: dialog.close()
-            }
-        }
+        DialogHeader { title: "Import files"; onCloseClicked: dialog.close() }
 
         // ---- nothing chosen yet: a place to drop things ----
         Rectangle {
@@ -283,10 +265,9 @@ AppDialog {
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
                     iconSource: Theme.iconClose
-                    fallbackText: "×"
                     tint: Theme.danger
                     onClicked: { rows.remove(row.index); dialog.recount() }
-                    AppToolTip { text: "Leave this one out"; shown: remove.hovered }
+                    tip: "Leave this one out"
                 }
             }
         }
@@ -301,58 +282,31 @@ AppDialog {
                 Layout.fillWidth: true
                 controller: dialog.controller
                 selected: dialog.selectedTags
-                onToggleRequested: (tagId) => dialog.toggleTag(tagId)
+                onPicked: (tagIds) => dialog.selectedTags = tagIds
             }
         }
-        RowLayout {
+        MoveFileRow {
             visible: dialog.hasRows && dialog.outside > 0
-            spacing: 8
             Layout.fillWidth: true
-            AppCheckBox {
-                checked: dialog.moveFile
-                onToggled: dialog.moveFile = checked
-            }
-            ColumnLayout {
-                spacing: 1
-                Layout.fillWidth: true
-                ContentText {
-                    content: "Move " + dialog.outside + (dialog.outside === 1 ? " file" : " files") + " to the workspace folder"
-                    font.pixelSize: 13
-                    color: Theme.text
-                }
-                ContentText {
-                    content: dialog.workspaceFolder
-                    elide: Text.ElideMiddle
-                    font.pixelSize: 11
-                    color: Theme.textFaint
-                    Layout.fillWidth: true
-                }
-            }
-            ClickHandler { onTapped: dialog.moveFile = !dialog.moveFile }
+            text: "Move " + dialog.outside + (dialog.outside === 1 ? " file" : " files") + " to the workspace folder"
+            folder: dialog.workspaceFolder
+            on: dialog.moveFile
+            onSwitched: (on) => dialog.moveFile = on
         }
 
-        RowLayout {
-            spacing: 8
-            Layout.fillWidth: true
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Cancel"
-                onClicked: dialog.close()
-            }
-            AppButton {
-                visible: dialog.hasRows
-                text: dialog.importable === 0 ? "Import" : "Import " + dialog.importable + (dialog.importable === 1 ? " file" : " files")
-                filled: true
-                enabled: dialog.importable > 0
-                onClicked: dialog.doImport()
-            }
+        DialogButtons {
+            acceptText: dialog.importable === 0 ? "Import" : "Import " + dialog.importable + (dialog.importable === 1 ? " file" : " files")
+            acceptEnabled: dialog.importable > 0
+            acceptShown: dialog.hasRows
+            onAccepted: dialog.doImport()
+            onCancelled: dialog.close()
         }
     }
 
     // files dropped anywhere on the window of the dialog are added to the list
     DropArea {
         id: drop
-        parent: dialog.contentItem
+        parent: dialog.contentItem.parent        // (the content itself is a layout)
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: (event) => { if (event.hasUrls) dialog.addPaths(event.urls.map(u => u.toString())) }

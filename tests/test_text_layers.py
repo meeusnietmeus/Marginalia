@@ -142,7 +142,7 @@ class ContentTextTest(unittest.TestCase):
     def test_bold_code_and_references(self):
         text = self.shown("**b** `c<d` @{1|old} @{2|gone}")
         self.assertIn("<b>b</b>", text)
-        self.assertIn("monospace", text)
+        self.assertIn("font-family:Consolas;", text)
         self.assertIn("c&lt;d", text)
         self.assertIn("Paper <i>one</i>", text)
         self.assertIn("<s>gone</s>", text)

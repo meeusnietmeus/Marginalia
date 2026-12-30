@@ -10,10 +10,10 @@ import tempfile
 import threading
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from PySide6.QtCore import Property, QDir, QObject, QProcess, QStandardPaths, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QFont, QFontMetrics, QGuiApplication, QTextCharFormat, QTextCursor
+from PySide6.QtGui import QDesktopServices, QGuiApplication, QTextCharFormat, QTextCursor
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuick import QQuickTextDocument
 
@@ -39,6 +39,8 @@ from ..core import (
     plan_import,
     folder_problem,
     plan_folder_move,
+    FolderMovePlan,
+    counted,
     DayPlanner,
     ResourceCard,
     ResourceId,
@@ -68,31 +70,23 @@ from ..core import (
     parse_capture,
     same_page,
     expand_filter,
-    export_needed,
     format_timestamp,
-    is_legacy_format,
     free_color,
     label_rows,
     tag_colors,
     valid_parents,
-    with_ancestors,
-    pdf_file_name,
     position_of,
-    read_annotations,
     recently_used,
     time_ago,
     unified_rows,
 )
 from ..core.markdown import split_marks
 from ..powerpoint import ExportResult, convert_to_pptx, export_pdf
-from ..formula_worker import Formula, FormulaWorker
-from ..math_images import cached_formula
 from ..thumbnails import cached_thumbnail, fetch_thumbnail
 from ..titles import fetch_html_title
 from ..storage import (
     BackupCapable,
     ClientState,
-    ClientStateError,
     RepositoryError,
     TodoRepository,
     export_backup,
@@ -100,13 +94,16 @@ from ..storage import (
     prune_backups,
     write_text_unique,
 )
-from . import formula_pictures
 from .backlog_list_model import BacklogListModel, BacklogTodo
 from .day_list_model import DayListModel
+from .file_moves import FileMoves
+from .formula_pictures import Formulas
 from .notes_session import NotesSession
 from .resource_graph import ResourceGraphModel
 from .document_search import DocumentSearch
 from .open_questions import OpenQuestions
+from .preferences import Preferences
+from .presentations import Presentations
 from .resource_list_model import ResourceListModel
 from .tag_list_model import TagListModel
 from .workspace_search import Snapshot, WorkspaceSearch
@@ -126,14 +123,16 @@ def _downloads_folder() -> Path:
     return Path(downloads) if downloads else Path.home()
 
 
-def _math_folder() -> Path:
+def _cache_folder(name: str) -> Path:
     cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.TempLocation)
-    return Path(cache or ".") / "marginalia-math"
+    return Path(cache or ".") / name
 
 
-def _thumbnail_folder() -> Path:
-    cache = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.TempLocation)
-    return Path(cache or ".") / "marginalia-thumbnails"
+class TodoOrder(NamedTuple):
+    """How a workspace wants its todos sorted."""
+    timeline: str
+    backlog: str
+    done_last: bool
 
 
 class TodoController(QObject):
@@ -158,10 +157,7 @@ class TodoController(QObject):
     videoRequested = Signal(int, str, str, int)  # (id, name, link, timestamp or 0)
     flowchartRequested = Signal(int, str, str)  # (id, name, path of its .canvas file)
     attachmentsChanged = Signal()  # a flowchart was made, attached or detached
-    _presentationExported = Signal(int, str, str, str, int)  # (id, name, pdf, error, page)
-    _annotationsConverted = Signal(int, str)  # (id, error)
     presentationAnnotationsReady = Signal(int)  # the notes and comments of this one can be read now
-    _formulaDrawn = Signal(object, object)  # (its key, what render_formula gave), from the worker's thread
     formulasDrawn = Signal()  # formulas that formulaImage said were "waiting" can be shown now
     subTagsChanged = Signal()
     resourceTabsShouldClose = Signal(int)  # its PDF is about to be replaced: let go of the file
@@ -188,28 +184,13 @@ class TodoController(QObject):
         text_index: Path | None = None,  # the index of the text inside documents; None = don't search in it
     ):
         super().__init__(parent)
-        self._data_dir = data_dir
-        self._export_presentation = export_presentation
-        self._convert_presentation = convert_presentation
-        self._converting: set[int] = set()  # old .ppt files being saved as .pptx right now
-        self._annotation_state: dict[int, str] = {}  # for the debug info
-        self._exporting: set[int] = set()  # presentations being turned into a PDF right now
-        self._annotations_cache: dict[tuple[str, float], list[dict]] = {}
-        self._formulas: dict[Formula, dict] = {}  # {"waiting": True}: being drawn
-        self._formula_provider = False
-        self._formula_lines: dict[tuple[str, float], tuple[float, int]] = {}
-        self._formula_worker = FormulaWorker(
-            _math_folder(), lambda key, drawn: self._formulaDrawn.emit(key, drawn))
-        self._formulaDrawn.connect(self._keep_formula)
-        # a text with several formulas is laid out again once for those drawn shortly after another
-        self._formulas_timer = QTimer(self)
-        self._formulas_timer.setSingleShot(True)
-        self._formulas_timer.setInterval(60)
-        self._formulas_timer.timeout.connect(self.formulasDrawn)
+        self._data_dir = data_dir if data_dir is not None else Path(tempfile.gettempdir())
+        self._formulas = Formulas(_cache_folder("marginalia-math"), parent=self)
+        self._formulas.drawn.connect(self.formulasDrawn)
         self._repo = repo
         self._today = today
         self._now = now
-        self._client = client_state
+        self._preferences = Preferences(client_state, self.notify.emit)
         self._removed_resources: set[int] = set()  # ids are never reused (AUTOINCREMENT)
         self._pdf_scroll_speed = self._load_pdf_scroll_speed()
         self._recent_count = self._load_recent_count()
@@ -223,13 +204,26 @@ class TodoController(QObject):
         self._planners = {self._workspace_id: DayPlanner(self._today(), todos)}
         self._days = DayListModel(self)
         self._backlog = BacklogListModel(self)
-        self._orders: dict[WorkspaceId, tuple[str, str, bool]] = {}  # see _todo_order
+        self._orders: dict[WorkspaceId, TodoOrder] = {}
         self._show(todos)
         self._resources = ResourceListModel(self)
         self._tags = TagListModel(self)
         self._cards: dict[ResourceId, ResourceCard] = {}  # every resource, whatever the filter hides
-        self._presentationExported.connect(self._on_presentation_exported)
-        self._annotationsConverted.connect(self._on_annotations_converted)
+        self._presentations = Presentations(
+            self._data_dir,
+            lambda: self._workspace_id,
+            self._resource_folder_of,
+            lambda: self._cards,
+            self._removed_resources.__contains__,
+            export_presentation,
+            convert_presentation,
+            parent=self,
+        )
+        self._presentations.message.connect(self.notify)
+        # The tab is the PDF viewer on the PDF, but its notes belong to the presentation.
+        self._presentations.ready.connect(self.pdfRequested)
+        self._presentations.replacing.connect(self.resourceTabsShouldClose)
+        self._presentations.annotationsReady.connect(self.presentationAnnotationsReady)
         self._open_questions = OpenQuestions(
             repo,
             lambda: self._workspace_id,
@@ -306,10 +300,6 @@ class TodoController(QObject):
         """How many resources the workspace has, whatever the filter hides."""
         return self._resource_total
 
-    @Property(bool, notify=resourceViewChanged)
-    def resourceFilterActive(self) -> bool:
-        return bool(self._resource_query.strip() or self._resource_tag_filter)
-
     @Property(int, notify=referencesChanged)
     def referencesRevision(self) -> int:
         """Changes whenever a resource or tag name may have changed; bind rendered text to it."""
@@ -366,6 +356,7 @@ class TodoController(QObject):
         self._open_questions.select(-1)
         self._open_questions.refresh()
         self.workspaceChanged.emit()
+        self.todoOrderChanged.emit()  # every workspace has its own
 
     @Slot(str, str)
     def createWorkspace(self, name: str, folder: str = "") -> None:
@@ -391,11 +382,9 @@ class TodoController(QObject):
         except RepositoryError as exc:
             self.notify.emit(f"Couldn't create workspace: {exc}")
             return
-        if self._client is not None:
-            try:
-                self._client.set_workspace_setting(workspace.id, self.RESOURCE_FOLDER_KEY, folder)
-            except ClientStateError as exc:
-                self.notify.emit(f"Couldn't save the workspace folder: {exc}")
+        problem = self._preferences.try_save_workspace(workspace.id, self.RESOURCE_FOLDER_KEY, folder)
+        if problem:
+            self.notify.emit(f"Couldn't save the workspace folder: {problem}")
         self._workspaces.append(workspace)
         self.workspacesChanged.emit()
         self.setWorkspace(workspace.id)
@@ -439,12 +428,8 @@ class TodoController(QObject):
         self._planners.pop(doomed, None)
         self._orders.pop(doomed, None)
         for card, workspace_id in doomed_pdfs:  # (before its folder setting is forgotten below)
-            self._delete_presentation_pdf(card, workspace_id)
-        if self._client is not None:
-            try:
-                self._client.forget_workspace(doomed)
-            except ClientStateError:
-                pass
+            self._presentations.delete_pdf(card, workspace_id)
+        self._preferences.forget_workspace(doomed)
         self.setWorkspace(target.id)
         self.workspacesChanged.emit()
         for resource_id in doomed_resources:
@@ -619,14 +604,14 @@ class TodoController(QObject):
         if video_id is None:
             QTimer.singleShot(0, lambda: self.thumbnailReady.emit(uri, "", "no preview for this link"))
             return ""
-        hit = cached_thumbnail(video_id, _thumbnail_folder())
+        hit = cached_thumbnail(video_id, _cache_folder("marginalia-thumbnails"))
         if hit is not None:
             return QUrl.fromLocalFile(str(hit)).toString()
         threading.Thread(target=self._fetch_thumbnail, args=(uri, video_id), daemon=True).start()
         return ""
 
     def _fetch_thumbnail(self, uri: str, video_id: str) -> None:
-        result = fetch_thumbnail(video_id, _thumbnail_folder())
+        result = fetch_thumbnail(video_id, _cache_folder("marginalia-thumbnails"))
         url = QUrl.fromLocalFile(str(result.path)).toString() if result.path else ""
         self.thumbnailReady.emit(uri, url, result.error)
 
@@ -717,7 +702,7 @@ class TodoController(QObject):
                 continue
             added += 1
         self._refresh_resources()
-        text = f"Imported {added} resource{'s' if added != 1 else ''}"
+        text = f"Imported {counted(added, 'resource')}"
         self.notify.emit(text + (f" ({failed} failed)" if failed else ""))
         return {"added": added, "failed": failed, "moved": moved}
 
@@ -786,7 +771,7 @@ class TodoController(QObject):
     def openQuestions(self) -> OpenQuestions:
         return self._open_questions
 
-    # ------------------------------------------------------------ presentations
+    # ------------------------------------------------------------ search
     @Property(QObject, constant=True)
     def search(self) -> WorkspaceSearch:
         """State of the search overlay (Space)."""
@@ -801,7 +786,7 @@ class TodoController(QObject):
 
     def _searchable_files(self) -> dict[ResourceId, str]:
         """The file with the text of each document: a PDF, the PDF of a presentation, a flowchart."""
-        return {c.id: str(self._presentation_pdf(c)) if c.kind == "powerpoint" else c.uri
+        return {c.id: str(self._presentations.pdf_path(c)) if c.kind == "powerpoint" else c.uri
                 for c in self._cards.values() if c.kind in ("pdf", "powerpoint", "flowchart") and not c.missing}
 
     @Slot(int, result="QVariantMap")
@@ -822,207 +807,27 @@ class TodoController(QObject):
             self.notify.emit(f"That todo is {'done' if todo.done else 'planned'} {when}, which the Overview doesn't show")
         return {}
 
-    def _presentation_pdf(self, card: ResourceCard, workspace_id: WorkspaceId | None = None) -> Path:
-        """Where the PDF of a presentation lives: in the folder of its workspace (the default
-        resource folder), else in the app's data folder; named like the presentation."""
-        workspace_id = self._workspace_id if workspace_id is None else workspace_id
-        name = pdf_file_name(card.uri)
-        folder = self._resource_folder_of(workspace_id)
-        if folder:
-            try:
-                Path(folder).mkdir(parents=True, exist_ok=True)
-                return Path(folder) / name
-            except OSError:
-                pass  # a folder that can't be used: fall back to the data folder
-        base = self._data_dir if self._data_dir is not None else Path(tempfile.gettempdir())
-        return base / "presentations" / f"workspace-{workspace_id}" / name
-
-    def _open_presentation(self, card: ResourceCard, page: int = 0) -> None:
-        """Show a presentation as the PDF PowerPoint makes of it: made now when there is none yet
-        or the presentation is newer, else the one that is there."""
-        if card.id in self._exporting:
-            self.notify.emit(f"Still preparing \"{card.name}\"...")
-            return
-        pdf = self._presentation_pdf(card)
-        try:
-            presentation_modified = os.path.getmtime(card.uri)
-            pdf_modified = os.path.getmtime(pdf) if pdf.is_file() else None
-        except OSError:
-            self.notify.emit(f"File not found: {card.name}")
-            return
-        if not export_needed(pdf_modified, presentation_modified):
-            self._show_presentation(card.id, card.name, str(pdf), page)
-            return
-        self._exporting.add(card.id)
-        self.resourceTabsShouldClose.emit(card.id)  # an open tab keeps the old PDF locked
-        self.notify.emit(f"Preparing \"{card.name}\" with PowerPoint...")
-        threading.Thread(target=self._export, args=(card, pdf, page), daemon=True).start()
-
-    def _export(self, card: ResourceCard, pdf: Path, page: int) -> None:
-        result = self._export_presentation(Path(card.uri), pdf)
-        self._presentationExported.emit(card.id, card.name, str(pdf), result.error, page)
-
-    def _on_presentation_exported(self, resource_id: int, name: str, pdf: str, error: str, page: int) -> None:
-        self._exporting.discard(resource_id)
-        if error:
-            self.notify.emit(
-                f"Couldn't export \"{name}\" with PowerPoint ({error}). Export it to PDF yourself "
-                "(File > Export > PDF) and add that PDF as a new resource."
-            )
-        elif resource_id not in self._cards:  # deleted while it was being made
-            Path(pdf).unlink(missing_ok=True)
-        else:
-            self._show_presentation(resource_id, name, pdf, page)
-
-    def _show_presentation(self, resource_id: int, name: str, pdf: str, page: int) -> None:
-        # The tab is the PDF viewer on the PDF, but its notes belong to the presentation.
-        self.pdfRequested.emit(resource_id, name, pdf, page)
-
-    def _delete_presentation_pdf(self, card: ResourceCard, workspace_id: WorkspaceId | None = None) -> None:
-        if card.kind == "powerpoint":
-            self._delete_file_soon(self._presentation_pdf(card, workspace_id), card.name)
-
-    def _delete_file_soon(self, path: Path, name: str, tries: int = 20) -> None:
-        """Delete a file; if a viewer tab that is just closing still has it open, try again shortly."""
-        try:
-            path.unlink(missing_ok=True)
-        except OSError as exc:
-            if tries > 0:
-                QTimer.singleShot(300, lambda: self._delete_file_soon(path, name, tries - 1))
-            else:
-                self.notify.emit(f"Couldn't delete the PDF of \"{name}\": {exc}")
-
-    # --- speaker notes and comments of a presentation
-    def _converted_pptx(self, card: ResourceCard) -> Path:
-        """Where the .pptx copy of an old .ppt lives (made by PowerPoint, see below)."""
-        base = self._data_dir if self._data_dir is not None else Path(tempfile.gettempdir())
-        return base / "presentations" / "converted" / f"{card.id}.pptx"
-
-    @staticmethod
-    def _modified(path: Path) -> float | None:
-        try:
-            return os.path.getmtime(path)
-        except OSError:
-            return None
-
-    def _annotation_file(self, card: ResourceCard) -> Path | None:
-        """The file the notes and comments are read from: the presentation itself, or for an old
-        .ppt (a binary format) the .pptx copy PowerPoint made of it. None until that copy exists."""
-        if not is_legacy_format(card.uri):
-            return Path(card.uri)
-        copy, original = self._converted_pptx(card), self._modified(Path(card.uri))
-        modified = self._modified(copy)
-        if original is not None and modified is not None and modified >= original:
-            return copy
-        return None
-
-    def _convert_for_annotations(self, card: ResourceCard) -> None:
-        if card.id in self._converting:
-            return
-        self._converting.add(card.id)
-        self._annotation_state[card.id] = "converting the old .ppt with PowerPoint..."
-        threading.Thread(target=self._convert, args=(card,), daemon=True).start()
-
-    def _convert(self, card: ResourceCard) -> None:
-        result = self._convert_presentation(Path(card.uri), self._converted_pptx(card))
-        self._annotationsConverted.emit(card.id, result.error)
-
-    def _on_annotations_converted(self, resource_id: int, error: str) -> None:
-        self._converting.discard(resource_id)
-        if error:
-            self._annotation_state[resource_id] = f"conversion failed: {error}"
-            card = self._cards.get(resource_id)
-            name = card.name if card else "the presentation"
-            self.notify.emit(f"Couldn't read the notes and comments of \"{name}\": {error}")
-        else:
-            self._annotation_state[resource_id] = "converted"
-            self.presentationAnnotationsReady.emit(resource_id)
-
-    def _slide_annotations(self, card: ResourceCard) -> list[dict]:
-        source = self._annotation_file(card)
-        modified = self._modified(source) if source is not None else None
-        if source is None or modified is None:
-            return []
-        key = (str(source), modified)
-        if key not in self._annotations_cache:
-            self._annotations_cache = {key: [
-                {
-                    "slide": a.slide,
-                    "notes": a.notes,
-                    "comments": [
-                        {"author": c.author, "text": c.text, "created": c.created, "isReply": c.is_reply}
-                        for c in a.comments
-                    ],
-                }
-                for a in read_annotations(str(source))
-            ]}
-        return self._annotations_cache[key]
-
+    # ------------------------------------------------------------ presentations
     @Slot(int, result="QVariantList")
     def presentationAnnotations(self, resource_id: ResourceId) -> list[dict]:
-        """The speaker notes and comments of a presentation, per slide that has some:
-        {slide, notes, comments: [{author, text, created, isReply}]}. [] for anything else.
-
-        An old .ppt can only be read by PowerPoint: it is saved as a .pptx copy in the background,
-        and ``presentationAnnotationsReady`` says when to ask again."""
-        card = self._cards.get(resource_id)
-        if card is None or card.kind != "powerpoint" or self._modified(Path(card.uri)) is None:
-            return []
-        if self._annotation_file(card) is None:
-            self._convert_for_annotations(card)
-            return []
-        return self._slide_annotations(card)
+        """The speaker notes and comments of a presentation, see Presentations.annotations."""
+        card = self._presentation(resource_id)
+        return self._presentations.annotations(card) if card is not None else []
 
     @Slot(int, result=bool)
     def isPresentation(self, resource_id: ResourceId) -> bool:
-        card = self._cards.get(resource_id)
-        return card is not None and card.kind == "powerpoint"
+        return self._presentation(resource_id) is not None
 
     @Slot(int, result=str)
     def presentationDebugInfo(self, resource_id: ResourceId) -> str:
         """Everything about how a presentation is shown, as text for a "what is going on" dialog."""
+        card = self._presentation(resource_id)
+        return self._presentations.debug_info(card) if card is not None else "This resource is not a presentation."
+
+    def _presentation(self, resource_id: ResourceId) -> ResourceCard | None:
         card = self._cards.get(resource_id)
-        if card is None or card.kind != "powerpoint":
-            return "This resource is not a presentation."
-        source = Path(card.uri)
-        pdf = self._presentation_pdf(card)
+        return card if card is not None and card.kind == "powerpoint" else None
 
-        def stamp(path: Path) -> str:
-            modified = self._modified(path)
-            if modified is None:
-                return "not there"
-            when = datetime.fromtimestamp(modified).strftime("%Y-%m-%d %H:%M:%S")
-            return f"{path.stat().st_size:,} bytes, modified {when}"
-
-        lines = [
-            f"Presentation: {card.name}",
-            f"File: {source}",
-            f"  {stamp(source)}",
-            f"  format: {'old binary (.ppt / .pps): only PowerPoint can read its notes' if is_legacy_format(card.uri) else 'OpenXML (zip)'}",
-            "",
-            f"PDF: {pdf}",
-            f"  {stamp(pdf)}",
-            f"  {'up to date' if not export_needed(self._modified(pdf), self._modified(source) or 0) else 'older than the presentation (it is made again on the next open)'}",
-            "",
-        ]
-        annotation_file = self._annotation_file(card)
-        if is_legacy_format(card.uri):
-            copy = self._converted_pptx(card)
-            lines += [f".pptx copy for the notes: {copy}", f"  {stamp(copy)}",
-                      f"  state: {self._annotation_state.get(card.id, 'not made yet')}"]
-        lines.append(f"Notes and comments are read from: {annotation_file if annotation_file else 'nothing yet'}")
-        slides = self._slide_annotations(card) if annotation_file is not None else []
-        notes = sum(1 for s in slides if s["notes"])
-        comments = sum(len(s["comments"]) for s in slides)
-        lines += ["", f"Slides with notes or comments: {len(slides)} (notes on {notes}, {comments} comments)"]
-        for s in slides:
-            first = s["notes"].splitlines()[0][:70] if s["notes"] else ""
-            lines.append(f"  slide {s['slide']}: {'notes ' + repr(first) if first else 'no notes'}, {len(s['comments'])} comments")
-        if annotation_file is not None and not slides:
-            lines.append("  (the file was read, and has no speaker notes or comments)")
-        return "\n".join(lines)
-
-    # ------------------------------------------------------------ opening resources
     # ------------------------------------------------------------ captures from outside
     @Slot(str)
     def handleLink(self, link: str) -> None:
@@ -1072,6 +877,7 @@ class TodoController(QObject):
                     return workspace.id, resource.id
         return None
 
+    # ------------------------------------------------------------ opening resources
     @Slot(int, result="QVariantMap")
     def resourceInfo(self, resource_id: ResourceId) -> dict:
         """One resource of the active workspace, for its context menu wherever it is shown (the
@@ -1112,7 +918,7 @@ class TodoController(QObject):
         if card.kind == "pdf":
             self.pdfRequested.emit(card.id, card.name, card.uri, page)
         elif card.kind == "powerpoint":
-            self._open_presentation(card, page)
+            self._presentations.open(card, page)
         elif card.kind == "video":
             self.videoRequested.emit(card.id, card.name, card.uri, page)
         elif card.kind == "flowchart":
@@ -1130,8 +936,7 @@ class TodoController(QObject):
         folder = self._resource_folder_of(self._workspace_id)
         if folder:
             return Path(folder)
-        base = self._data_dir if self._data_dir is not None else Path(tempfile.gettempdir())
-        return base / "flowcharts" / f"workspace-{self._workspace_id}"
+        return self._data_dir / "flowcharts" / f"workspace-{self._workspace_id}"
 
     @Slot(int, result="QVariantMap")
     def loadFlowchart(self, resource_id: ResourceId) -> dict:
@@ -1306,22 +1111,14 @@ class TodoController(QObject):
     @Slot(int, result=int)
     def lastPdfPage(self, resource_id: ResourceId) -> int:
         """The page this PDF was left on, or 1."""
-        if self._client is None:
-            return 1
-        try:
-            return self._client.pdf_page(resource_id) or 1
-        except ClientStateError:
-            return 1  # only a convenience: never bother the user with it
+        return self._preferences.page(resource_id) or 1
 
     @Slot(int, int)
     def savePdfPage(self, resource_id: ResourceId, page: int) -> None:
         """Remember where a PDF tab was closed (create or update)."""
-        if self._client is None or page < 1 or resource_id in self._removed_resources:
+        if page < 1 or resource_id in self._removed_resources:
             return
-        try:
-            self._client.set_pdf_page(resource_id, page)
-        except ClientStateError:
-            return
+        self._preferences.save_page(resource_id, page)
         self.recentChanged.emit()
 
     # ---- app settings (client side) ----
@@ -1330,14 +1127,10 @@ class TodoController(QObject):
     PDF_SCROLL_SPEED_RANGE = (0.5, 4.0)
 
     def _load_pdf_scroll_speed(self) -> float:
-        if self._client is not None:
-            try:
-                saved = self._client.app_setting(self.PDF_SCROLL_SPEED_KEY)
-                if saved is not None:
-                    return self._clamp_speed(float(saved))
-            except (ClientStateError, ValueError):
-                pass
-        return self.PDF_SCROLL_SPEED_DEFAULT
+        try:
+            return self._clamp_speed(float(self._preferences.app(self.PDF_SCROLL_SPEED_KEY)))
+        except (TypeError, ValueError):  # never set, or nonsense
+            return self.PDF_SCROLL_SPEED_DEFAULT
 
     def _clamp_speed(self, speed: float) -> float:
         low, high = self.PDF_SCROLL_SPEED_RANGE
@@ -1355,23 +1148,15 @@ class TodoController(QObject):
             return
         self._pdf_scroll_speed = speed
         self.pdfScrollSpeedChanged.emit()
-        if self._client is not None:
-            try:
-                self._client.set_app_setting(self.PDF_SCROLL_SPEED_KEY, str(speed))
-            except ClientStateError as exc:
-                self.notify.emit(f"Couldn't save the setting: {exc}")
+        self._preferences.save_app(self.PDF_SCROLL_SPEED_KEY, str(speed))
 
     RECENT_COUNT_KEY = "recent_count"
 
     def _load_recent_count(self) -> int:
-        if self._client is not None:
-            try:
-                saved = self._client.app_setting(self.RECENT_COUNT_KEY)
-                if saved is not None:
-                    return self._clamp_recent(int(saved))
-            except (ClientStateError, ValueError):
-                pass
-        return RECENT_COUNT
+        try:
+            return self._clamp_recent(int(self._preferences.app(self.RECENT_COUNT_KEY)))
+        except (TypeError, ValueError):
+            return RECENT_COUNT
 
     @staticmethod
     def _clamp_recent(count: int) -> int:
@@ -1390,11 +1175,7 @@ class TodoController(QObject):
             return
         self._recent_count = count
         self.recentChanged.emit()
-        if self._client is not None:
-            try:
-                self._client.set_app_setting(self.RECENT_COUNT_KEY, str(count))
-            except ClientStateError as exc:
-                self.notify.emit(f"Couldn't save the setting: {exc}")
+        self._preferences.save_app(self.RECENT_COUNT_KEY, str(count))
 
     # ---- workspace settings (client side) ----
     RESOURCE_FOLDER_KEY = "resource_folder"
@@ -1402,62 +1183,48 @@ class TodoController(QObject):
     BACKLOG_SORT_KEY = "backlog_sort"
     DONE_LAST_KEY = "timeline_done_last"
 
-    def _todo_order(self) -> tuple[str, str, bool]:
-        """(timeline sort, backlog sort, done last) of the active workspace."""
+    def _todo_order(self) -> TodoOrder:
+        """Of the active workspace."""
         if self._workspace_id not in self._orders:
-            timeline, backlog, done_last = SORT_CREATED, SORT_CREATED, False
-            if self._client is not None:
-                try:
-                    get = lambda key: self._client.workspace_setting(self._workspace_id, key)
-                    timeline = get(self.TIMELINE_SORT_KEY) or timeline
-                    backlog = get(self.BACKLOG_SORT_KEY) or backlog
-                    done_last = get(self.DONE_LAST_KEY) == "1"
-                except ClientStateError:
-                    pass
-            if timeline not in SORT_MODES:
-                timeline = SORT_CREATED
-            if backlog not in SORT_MODES:
-                backlog = SORT_CREATED
-            self._orders[self._workspace_id] = (timeline, backlog, done_last)
+            def mode(key: str) -> str:
+                saved = self._preferences.workspace(self._workspace_id, key)
+                return saved if saved in SORT_MODES else SORT_CREATED
+            self._orders[self._workspace_id] = TodoOrder(
+                mode(self.TIMELINE_SORT_KEY), mode(self.BACKLOG_SORT_KEY),
+                self._preferences.workspace(self._workspace_id, self.DONE_LAST_KEY) == "1")
         return self._orders[self._workspace_id]
 
-    def _set_todo_order(self, key: str, value: str, index: int) -> None:
-        order = list(self._todo_order())
-        order[index] = value == "1" if index == 2 else value
-        self._orders[self._workspace_id] = tuple(order)  # type: ignore[assignment]
-        if self._client is not None:
-            try:
-                self._client.set_workspace_setting(self._workspace_id, key, value)
-            except ClientStateError as exc:
-                self.notify.emit(f"Couldn't save the setting: {exc}")
+    def _set_todo_order(self, order: TodoOrder, key: str, value: str) -> None:
+        self._orders[self._workspace_id] = order
+        self._preferences.save_workspace(self._workspace_id, key, value)
         self.todoOrderChanged.emit()
         self._refresh()
 
     @Property(str, notify=todoOrderChanged)
     def timelineSort(self) -> str:
-        return self._todo_order()[0]
+        return self._todo_order().timeline
 
     @Property(str, notify=todoOrderChanged)
     def backlogSort(self) -> str:
-        return self._todo_order()[1]
+        return self._todo_order().backlog
 
     @Property(bool, notify=todoOrderChanged)
     def doneLast(self) -> bool:
-        return self._todo_order()[2]
+        return self._todo_order().done_last
 
     @Slot(str)
     def setTimelineSort(self, mode: str) -> None:
         if mode in SORT_MODES:
-            self._set_todo_order(self.TIMELINE_SORT_KEY, mode, 0)
+            self._set_todo_order(self._todo_order()._replace(timeline=mode), self.TIMELINE_SORT_KEY, mode)
 
     @Slot(str)
     def setBacklogSort(self, mode: str) -> None:
         if mode in SORT_MODES:
-            self._set_todo_order(self.BACKLOG_SORT_KEY, mode, 1)
+            self._set_todo_order(self._todo_order()._replace(backlog=mode), self.BACKLOG_SORT_KEY, mode)
 
     @Slot(bool)
     def setDoneLast(self, done_last: bool) -> None:
-        self._set_todo_order(self.DONE_LAST_KEY, "1" if done_last else "0", 2)
+        self._set_todo_order(self._todo_order()._replace(done_last=done_last), self.DONE_LAST_KEY, "1" if done_last else "0")
 
     @Slot(result=str)
     def defaultResourceFolder(self) -> str:
@@ -1465,15 +1232,10 @@ class TodoController(QObject):
         return self._resource_folder_of(self._workspace_id)
 
     def _resource_folder_of(self, workspace_id: WorkspaceId) -> str:
-        if self._client is None:
-            return ""
-        try:
-            return self._client.workspace_setting(workspace_id, self.RESOURCE_FOLDER_KEY) or ""
-        except ClientStateError:
-            return ""
+        return self._preferences.workspace(workspace_id, self.RESOURCE_FOLDER_KEY) or ""
 
     # ---- moving the workspace folder ----
-    def _folder_plan(self, new_folder: str):
+    def _folder_plan(self, new_folder: str) -> tuple[str, FolderMovePlan]:
         old = self.defaultResourceFolder()
         resources = [(c.id, c.uri, c.is_path, c.kind) for c in self._cards.values()]
         backups = [str(p) for p in list_backups(Path(old) / BACKUPS, self._backup_suffix())] if old else []
@@ -1485,19 +1247,20 @@ class TodoController(QObject):
         {"ok", "error", "count" (files that move), "missing" (links whose file isn't there)}."""
         new_folder = new_folder.strip()
         old = self.defaultResourceFolder()
+        def refused(why: str) -> dict:
+            return {"ok": False, "error": why, "count": 0, "missing": 0, "backups": 0}
+
         problem = folder_problem(old, new_folder)
         if problem:
-            return {"ok": False, "error": problem, "count": 0, "missing": 0, "backups": 0}
-        if self._exporting:
-            return {"ok": False, "error": "A presentation is still being prepared: try again in a moment",
-                    "count": 0, "missing": 0, "backups": 0}
+            return refused(problem)
+        if self._presentations.exporting:
+            return refused("A presentation is still being prepared: try again in a moment")
         _, plan = self._folder_plan(new_folder)
         clashes = [Path(i.target).name for i in plan.items
                    if Path(i.source).is_file() and Path(i.target).exists()]
         if clashes:
             more = f" (and {len(clashes) - 1} more)" if len(clashes) > 1 else ""
-            return {"ok": False, "error": f"\"{clashes[0]}\"{more} already exists in the new folder",
-                    "count": 0, "missing": 0, "backups": 0}
+            return refused(f"\"{clashes[0]}\"{more} already exists in the new folder")
         present = [i for i in plan.items if i.resource_id >= 0 and Path(i.source).is_file()]
         return {"ok": True, "error": "", "count": len(present),
                 "missing": sum(1 for i in plan.items if i.resource_id >= 0) - len(present),
@@ -1515,6 +1278,7 @@ class TodoController(QObject):
             self.notify.emit(preview["error"])
             return
         old, plan = self._folder_plan(new_folder)
+        workspace_id = self._workspace_id  # another one may be open by the time the files are moved
         try:
             Path(new_folder).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -1524,88 +1288,54 @@ class TodoController(QObject):
             if item.resource_id >= 0:
                 self.resourceTabsShouldClose.emit(item.resource_id)
         # Give the tabs a moment to let go of their files (the same wait as deleting a PDF).
-        QTimer.singleShot(400, lambda: self._move_folder(old, new_folder, plan, 10))
+        QTimer.singleShot(400, lambda: self._move_folder(workspace_id, old, new_folder, plan, 10))
 
-    @staticmethod
-    def _remove_if_empty(folder: Path) -> None:
-        try:
-            folder.rmdir()  # the old backup folder, once its backups have moved out
-        except OSError:
-            pass  # not empty (something else is in it), or already gone
-
-    def _move_folder(self, old: str, new_folder: str, plan, tries: int) -> None:
-        done: list[tuple[str, str]] = []
-
-        def undo_moves() -> None:
-            for source, target in reversed(done):
-                try:
-                    Path(source).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(target, source)
-                except OSError:
-                    pass
-            done.clear()
-
+    def _move_folder(self, workspace_id: WorkspaceId, old: str, new_folder: str,
+                     plan: FolderMovePlan, tries: int) -> None:
+        moves = FileMoves()
         try:
             for item in plan.items:
-                if not Path(item.source).is_file():
-                    continue  # a link whose file is gone: only the link moves
-                Path(item.target).parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(item.source, item.target)  # also across drives
-                done.append((item.source, item.target))
+                if Path(item.source).is_file():  # (else only the link moves: its file is gone)
+                    moves.move(item.source, item.target)
         except OSError as exc:
-            undo_moves()
+            moves.undo()
             if tries > 0 and isinstance(exc, PermissionError):  # still locked by a closing tab
-                QTimer.singleShot(300, lambda: self._move_folder(old, new_folder, plan, tries - 1))
+                QTimer.singleShot(300, lambda: self._move_folder(workspace_id, old, new_folder, plan, tries - 1))
                 return
             self.notify.emit(f"Couldn't move the files, nothing was changed: {exc.strerror or exc}")
             return
-        links = plan.link_updates
         try:
-            self._repo.retarget_resources(links)
+            self._repo.retarget_resources(plan.link_updates)
         except RepositoryError as exc:
-            undo_moves()
+            moves.undo()
             self.notify.emit(f"Couldn't update the links, nothing was changed: {exc}")
             return
-        if self._client is not None:
+        problem = self._preferences.try_save_workspace(workspace_id, self.RESOURCE_FOLDER_KEY, new_folder)
+        if problem:
             try:
-                self._client.set_workspace_setting(
-                    self._workspace_id, self.RESOURCE_FOLDER_KEY, new_folder
-                )
-            except ClientStateError as exc:
-                undo = {i.resource_id: i.source for i in plan.items if i.link}
-                try:
-                    self._repo.retarget_resources(undo)
-                except RepositoryError:
-                    pass
-                undo_moves()
-                self.notify.emit(f"Couldn't save the new folder, nothing was changed: {exc}")
-                return
+                self._repo.retarget_resources({i.resource_id: i.source for i in plan.items if i.link})
+            except RepositoryError:
+                pass
+            moves.undo()
+            self.notify.emit(f"Couldn't save the new folder, nothing was changed: {problem}")
+            return
         self._refresh_resources()
         self.workspaceFolderChanged.emit()
-        moved = len(done)
-        self.notify.emit(f"Workspace folder moved ({moved} file{'s' if moved != 1 else ''})")
-        self._remove_if_empty(Path(old) / BACKUPS)
+        self.notify.emit(f"Workspace folder moved ({counted(len(moves), 'file')})")
+        try:
+            (Path(old) / BACKUPS).rmdir()  # once its backups have moved out
+        except OSError:
+            pass  # not empty (something else is in it), or never there
 
     @Slot(str)
     def setDefaultResourceFolder(self, path: str) -> None:
         """Empty clears it."""
-        if self._client is None:
-            return
-        try:
-            self._client.set_workspace_setting(
-                self._workspace_id, self.RESOURCE_FOLDER_KEY, path.strip() or None
-            )
-        except ClientStateError as exc:
-            self.notify.emit(f"Couldn't save the setting: {exc}")
+        self._preferences.save_workspace(self._workspace_id, self.RESOURCE_FOLDER_KEY, path.strip() or None)
 
     def _forget_resource(self, resource_id: ResourceId) -> None:
         self._removed_resources.add(resource_id)
         self._search.forget(resource_id)
-        if self._client is not None:
-            try:
-                self._client.forget_pdf(resource_id)
-            except ClientStateError:
-                pass
+        self._preferences.forget_resource(resource_id)
 
     @Slot(result=str)
     def downloadsFolder(self) -> str:
@@ -1669,7 +1399,7 @@ class TodoController(QObject):
         self._refresh_resources()
         self._forget_resource(resource_id)
         if card is not None:
-            self._delete_presentation_pdf(card)  # the PDF made from a presentation goes with it
+            self._presentations.delete_pdf(card)  # the PDF made from a presentation goes with it
         self.resourceRemoved.emit(resource_id)
 
     @Slot(str)
@@ -1850,45 +1580,10 @@ class TodoController(QObject):
         can't be drawn (the text then shows the formula as typed). One that was never drawn before
         is {"waiting": True} for now: it is drawn in the background, then formulasDrawn fires.
         ``family``: the font of a Text.StyledText, or "" for rich text; they centre pictures differently."""
-        key = (latex, colour, pixel_size, self._formula_line(family, pixel_size))
-        if key not in self._formulas:
-            drawn = cached_formula(*key, _math_folder())
-            if drawn is None:
-                self._formulas[key] = {"waiting": True}
-                self._formula_worker.draw(key)
-            else:
-                self._formulas[key] = self._formula_view(drawn)
-        return self._formulas[key]
-
-    def _formula_line(self, family: str, pixel_size: float) -> tuple[float, int]:
-        """Where the text centres a picture, for math_images.py."""
-        if family == "":
-            return round(pixel_size * 0.26, 2), 0  # half an x above the line the letters stand on
-        if (family, pixel_size) not in self._formula_lines:
-            font = QFont(family)
-            font.setPixelSize(max(1, round(pixel_size)))
-            metrics = QFontMetrics(font)
-            height = metrics.ascent() + metrics.descent()  # half a line up from the bottom of it
-            self._formula_lines[family, pixel_size] = (height / 2 - metrics.descent(), height)
-        return self._formula_lines[family, pixel_size]
+        return self._formulas.picture(latex, colour, pixel_size, family)
 
     def show_formulas_in(self, engine: QQmlEngine) -> None:
-        """Labels get their formulas from formula_pictures.py from now on, which is sharper."""
-        engine.addImageProvider(formula_pictures.NAME, formula_pictures.FormulaPictures(_math_folder()))
-        self._formula_provider = True
-
-    def _formula_view(self, drawn: dict | None) -> dict:
-        if drawn is None:
-            return {}
-        path = drawn["path"]
-        url = QUrl.fromLocalFile(path).toString()
-        label = f"image://{formula_pictures.NAME}/{Path(path).name}" if self._formula_provider else url
-        return {"url": url, "label": label, "width": drawn["width"], "height": drawn["height"]}
-
-    def _keep_formula(self, key: Formula, drawn: dict | None) -> None:
-        self._formulas[key] = self._formula_view(drawn)
-        if not self._formulas_timer.isActive():
-            self._formulas_timer.start()
+        self._formulas.provide_to(engine)
 
     @Slot(QQuickTextDocument)
     def styleLinks(self, quick_document: QQuickTextDocument) -> None:
@@ -1970,51 +1665,22 @@ class TodoController(QObject):
 
     def _backup_folder(self) -> Path:
         """The backup folder of the active workspace: inside its folder, else in the data folder."""
-        folder = self.defaultResourceFolder()
-        base = Path(folder) if folder else (self._data_dir if self._data_dir is not None
-                                            else Path(tempfile.gettempdir()))
-        return base / BACKUPS
-
-    def _app_setting(self, key: str) -> str | None:
-        if self._client is None:
-            return None
-        try:
-            return self._client.app_setting(key)
-        except ClientStateError:
-            return None
-
-    def _save_app_setting(self, key: str, value: str) -> None:
-        if self._client is None:
-            return
-        try:
-            self._client.set_app_setting(key, value)
-        except ClientStateError as exc:
-            self.notify.emit(f"Couldn't save the setting: {exc}")
+        return Path(self.defaultResourceFolder() or self._data_dir) / BACKUPS
 
     GRAPH_SORTS_KEY = "graph_sorted_by_name"  # (also holds the ones sorted oldest first)
 
     def _graph_sorts(self) -> str:
         """The tags of this workspace that the Resource graph doesn't sort newest first."""
-        if self._client is None:
-            return ""
-        try:
-            return self._client.workspace_setting(self._workspace_id, self.GRAPH_SORTS_KEY) or ""
-        except ClientStateError:
-            return ""
+        return self._preferences.workspace(self._workspace_id, self.GRAPH_SORTS_KEY) or ""
 
     def _save_graph_sorts(self, sorts: str) -> None:
-        if self._client is None:
-            return
-        try:
-            self._client.set_workspace_setting(self._workspace_id, self.GRAPH_SORTS_KEY, sorts or None)
-        except ClientStateError as exc:
-            self.notify.emit(f"Couldn't save the setting: {exc}")
+        self._preferences.save_workspace(self._workspace_id, self.GRAPH_SORTS_KEY, sorts or None)
 
     @Property(int, notify=backupSettingsChanged)
     def backupKeep(self) -> int:
         """How many backups to keep (0: all of them)."""
         try:
-            return max(0, min(self.BACKUP_KEEP_MAX, int(self._app_setting(self.BACKUP_KEEP_KEY))))
+            return max(0, min(self.BACKUP_KEEP_MAX, int(self._preferences.app(self.BACKUP_KEEP_KEY))))
         except (TypeError, ValueError):
             return self.BACKUP_KEEP_DEFAULT
 
@@ -2022,17 +1688,17 @@ class TodoController(QObject):
     def setBackupKeep(self, keep: int) -> None:
         keep = max(0, min(self.BACKUP_KEEP_MAX, int(keep)))
         if keep != self.backupKeep:
-            self._save_app_setting(self.BACKUP_KEEP_KEY, str(keep))
+            self._preferences.save_app(self.BACKUP_KEEP_KEY, str(keep))
             self.backupSettingsChanged.emit()
 
     @Property(bool, notify=backupSettingsChanged)
     def backupOnClose(self) -> bool:
-        return self._app_setting(self.BACKUP_ON_CLOSE_KEY) == "1"
+        return self._preferences.app(self.BACKUP_ON_CLOSE_KEY) == "1"
 
     @Slot(bool)
     def setBackupOnClose(self, on: bool) -> None:
         if on != self.backupOnClose:
-            self._save_app_setting(self.BACKUP_ON_CLOSE_KEY, "1" if on else "0")
+            self._preferences.save_app(self.BACKUP_ON_CLOSE_KEY, "1" if on else "0")
             self.backupSettingsChanged.emit()
 
     # ---- the holiday look (qml/DailyTodo/Style/Holiday.qml): on until it is switched off ----
@@ -2042,14 +1708,14 @@ class TodoController(QObject):
     @Property(bool, notify=holidayLookChanged)
     def holidayLook(self) -> bool:
         if self._holiday_look is None:
-            self._holiday_look = self._app_setting(self.HOLIDAY_LOOK_KEY) != "0"
+            self._holiday_look = self._preferences.app(self.HOLIDAY_LOOK_KEY) != "0"
         return self._holiday_look
 
     @Slot(bool)
     def setHolidayLook(self, on: bool) -> None:
         if on != self.holidayLook:
             self._holiday_look = on
-            self._save_app_setting(self.HOLIDAY_LOOK_KEY, "1" if on else "0")
+            self._preferences.save_app(self.HOLIDAY_LOOK_KEY, "1" if on else "0")
             self.holidayLookChanged.emit()
 
     def _make_backup(self) -> Path:

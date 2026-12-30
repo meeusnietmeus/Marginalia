@@ -6,7 +6,8 @@ import DailyTodo.Style
 import DailyTodo.Controls
 
 // Modal asking for the name of a new workspace and its folder. The folder is required (the files of
-// the workspace's resources live there) and can't be changed afterwards.
+// the workspace's resources live there) and can be moved later, in the
+// workspace's settings.
 AppDialog {
     id: dialog
 
@@ -70,7 +71,7 @@ AppDialog {
                 AppButton { text: "Browse"; onClicked: folderDialog.open() }
             }
             Label {
-                text: "New files can be moved here when you add them. It can't be changed later."
+                text: "New files can be moved here when you add them. You can move it later in the workspace settings."
                 wrapMode: Text.Wrap
                 font.pixelSize: 11
                 color: Theme.textFaint
@@ -78,19 +79,11 @@ AppDialog {
             }
         }
 
-        RowLayout {
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Cancel"
-                onClicked: dialog.close()
-            }
-            AppButton {
-                text: "Create"
-                filled: true
-                enabled: dialog.valid
-                onClicked: dialog.submit()
-            }
+        DialogButtons {
+            acceptText: "Create"
+            acceptEnabled: dialog.valid
+            onAccepted: dialog.submit()
+            onCancelled: dialog.close()
         }
     }
 }

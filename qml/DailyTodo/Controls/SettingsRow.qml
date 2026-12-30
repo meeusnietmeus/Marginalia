@@ -29,6 +29,7 @@ RowLayout {
         ContentText {
             visible: row.hint !== ""
             content: row.hint
+            literal: true                      // (a hint may be about $formulas$)
             font.pixelSize: 11
             color: Theme.textFaint
             wrapMode: Text.Wrap

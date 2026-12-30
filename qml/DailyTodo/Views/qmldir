@@ -5,7 +5,9 @@ DayView 1.0 DayView.qml
 DayDelegate 1.0 DayDelegate.qml
 DayHeader 1.0 DayHeader.qml
 WeekSeparator 1.0 WeekSeparator.qml
+Ruler 1.0 Ruler.qml
 TodoRow 1.0 TodoRow.qml
+TodoMenu 1.0 TodoMenu.qml
 AddGap 1.0 AddGap.qml
 AddTodoBox 1.0 AddTodoBox.qml
 AddArrow 1.0 AddArrow.qml
@@ -59,6 +61,7 @@ StatusMenuItem 1.0 StatusMenuItem.qml
 NoteTextArea 1.0 NoteTextArea.qml
 ReferencePicker 1.0 ReferencePicker.qml
 ReferenceText 1.0 ReferenceText.qml
+LinkUnderlines 1.0 LinkUnderlines.qml
 BacklogPanel 1.0 BacklogPanel.qml
 ProgressOutline 1.0 ProgressOutline.qml
 CapsLabel 1.0 CapsLabel.qml
@@ -75,4 +78,16 @@ MomentScrubber 1.0 MomentScrubber.qml
 ResourceActions 1.0 ResourceActions.qml
 LazyPage 1.0 LazyPage.qml
 TagPicker 1.0 TagPicker.qml
+MoveFileRow 1.0 MoveFileRow.qml
 TabSwitcher 1.0 TabSwitcher.qml
+Dock 1.0 Dock.qml
+DockTool 1.0 DockTool.qml
+DocumentTool 1.0 DocumentTool.qml
+EntryMenu 1.0 EntryMenu.qml
+EndOfDocument 1.0 EndOfDocument.qml
+BookmarksPopup 1.0 BookmarksPopup.qml
+AbbreviationsPopup 1.0 AbbreviationsPopup.qml
+PagelessDocument 1.0 PagelessDocument.qml
+SlideNotes 1.0 SlideNotes.qml
+ReadingHaze 1.0 ReadingHaze.qml
+PdfViewBar 1.0 PdfViewBar.qml

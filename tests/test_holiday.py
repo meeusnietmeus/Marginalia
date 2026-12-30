@@ -115,8 +115,8 @@ class HolidayTest(unittest.TestCase):
 
     def test_the_checkbox_in_the_settings(self):
         self.load()
+        QMetaObject.invokeMethod(self.find("AppHeader"), "globalSettingsRequested")
         dialog = self.find("SettingsDialog")
-        QMetaObject.invokeMethod(dialog, "open")
         QTest.qWait(300)
         items, box = [dialog.property("contentItem")], None
         while items:

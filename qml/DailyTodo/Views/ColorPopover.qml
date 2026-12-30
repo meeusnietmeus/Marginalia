@@ -6,7 +6,7 @@ import DailyTodo.Controls
 // A small popover with the highlight colours side by side, as actual colours (no labels). The last
 // one is "transparent": a crossed-out circle. Open it with openAt(x, y) (the point it points at, in
 // the parent's coordinates); picked(color) fires with the colour's name and the popover closes.
-Popup {
+AppPopup {
     id: pop
 
     property string current: "yellow"       // ringed
@@ -27,14 +27,8 @@ Popup {
     y: py - height - 12 < 8 ? py + 16 : py - height - 12
 
     padding: 8
-    modal: false
-    focus: false
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-
-    background: Surface {
-        elevation: 2
-        radius: height / 2
-    }
+    radius: 100
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside      // (its parent is the whole page)
 
     contentItem: Row {
         spacing: 6

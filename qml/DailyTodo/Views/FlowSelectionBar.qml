@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import DailyTodo.Style
 import DailyTodo.Controls
 
@@ -22,7 +21,6 @@ Item {
         return s ? s.tint : ""
     }
     readonly property bool listEdge: !!edge && chart.isListEdge(edge)
-    readonly property bool coloursOpen: colours.visible
 
     width: row.implicitWidth + 8
     height: 36
@@ -30,15 +28,7 @@ Item {
     InputBlocker {}
     Surface { anchors.fill: parent; elevation: 2; radius: height / 2; edgeColor: Theme.hairlineStrong }
 
-    component Tool: IconButton {
-        id: tool
-        property string tip
-        compact: true
-        implicitHeight: 28
-        focusPolicy: Qt.NoFocus
-        textColor: hovered ? Theme.text : Theme.textMuted
-        AppToolTip { text: tool.tip; shown: tool.hovered }
-    }
+    component Tool: DockTool { size: 28 }
 
     Row {
         id: row
@@ -62,14 +52,13 @@ Item {
             }
             onClicked: colours.visible ? colours.close() : colours.open()
 
-            Popup {
+            AppPopup {
                 id: colours
                 x: (colourButton.width - width) / 2
                 y: -height - 10
-                padding: 6
+                radius: 100
+                edgeColor: Theme.hairlineStrong
                 focus: true
-                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                background: Surface { elevation: 2; radius: height / 2; edgeColor: Theme.hairlineStrong }
                 contentItem: FlowSwatches {
                     current: bar.several ? "-" : bar.tint
                     onPicked: (color) => { colours.close(); bar.chart.setColor(color) }

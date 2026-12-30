@@ -28,7 +28,7 @@ Row {
             active: kinds.current === modelData.kind
             textColor: active || hovered ? Theme.text : Theme.textMuted
             onClicked: kinds.picked(modelData.kind)
-            AppToolTip { text: kinds.prefix + button.modelData.tip; shown: button.hovered }
+            tip: kinds.prefix + button.modelData.tip
         }
     }
 }

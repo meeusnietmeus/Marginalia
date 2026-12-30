@@ -7,6 +7,7 @@ from typing import Sequence
 
 from .models import Highlight, Note
 from .video import format_timestamp
+from .wording import counted
 
 _FORBIDDEN_IN_FILE_NAMES = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
@@ -16,10 +17,6 @@ def safe_file_name(title: str, suffix: str = " - notes.md") -> str:
     cleaned = _FORBIDDEN_IN_FILE_NAMES.sub(" ", title)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
     return (cleaned[:100].strip(" .") or "PDF") + suffix
-
-
-def _plural(count: int, word: str) -> str:
-    return f"{count} {word}{'' if count == 1 else 's'}"
 
 
 def _indent(text: str, spaces: int) -> str:
@@ -79,8 +76,8 @@ def pdf_markdown(
     n_questions = sum(1 for n in top_level if n.is_question)
 
     out = [f"# {title}", ""]
-    stats = [_plural(len(highlights), "highlight"), _plural(n_notes, "note"),
-             _plural(n_questions, "question")]
+    stats = [counted(len(highlights), "highlight"), counted(n_notes, "note"),
+             counted(n_questions, "question")]
     out += [f"*Exported {exported_on.day} {exported_on:%b %Y} · {' · '.join(stats)}*", ""]
 
     general = [n for n in top_level if n.page is None]

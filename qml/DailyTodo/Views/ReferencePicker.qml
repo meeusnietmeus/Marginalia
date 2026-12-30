@@ -146,8 +146,7 @@ Item {
     function startCreate() {
         createAt = start
         close()
-        if (dialogLoader.item) openCreateDialog(dialogLoader.item)
-        else dialogLoader.active = true                // onLoaded opens it
+        openCreateDialog(createDialog.get())
     }
 
     // Swap the `@{new}` that was typed for what should be there ("" removes it).
@@ -163,10 +162,8 @@ Item {
         target.forceActiveFocus()
     }
 
-    Loader {
-        id: dialogLoader
-        active: false
-        visible: false
+    Lazy {
+        id: createDialog
         sourceComponent: ResourceDialog {
             controller: picker.controller
             onCreateRequested: (uri, name, tagIds, moveFile) => {
@@ -175,7 +172,6 @@ Item {
             }
             onClosed: if (picker.createAt >= 0) picker.replaceNew("")     // cancelled
         }
-        onLoaded: picker.openCreateDialog(item)
     }
 
     function close() {
@@ -184,7 +180,7 @@ Item {
         current = 0
     }
 
-    onActiveChanged: active ? popup.open() : popup.close()
+    onActiveChanged: if (active) list.get().open(); else if (list.item) list.item.close()
 
     Connections {
         target: picker.target
@@ -193,89 +189,88 @@ Item {
         function onActiveFocusChanged() { if (!picker.target.activeFocus) picker.close() }
     }
 
-    Popup {
-        id: popup
+    Lazy {                                       // the list
+        id: list
+        sourceComponent: AppPopup {
+            id: popup
 
-        // Just under the cursor.
-        readonly property rect cursorRect: {
-            picker.target.text; picker.target.cursorPosition; picker.target.width   // re-evaluate
-            return picker.active ? picker.target.positionToRectangle(picker.target.cursorPosition)
-                                 : Qt.rect(0, 0, 0, 0)
-        }
-
-        parent: picker.target
-        x: Math.max(0, Math.min(cursorRect.x, picker.target.width - width))
-        y: cursorRect.y + cursorRect.height + 4
-        width: 260
-        padding: 4
-        focus: false                                 // typing carries on in the text box
-        closePolicy: Popup.NoAutoClose
-
-        background: Surface {
-            elevation: 2
-            radius: 12
-        }
-
-        contentItem: Column {
-            spacing: 2
-
-            Repeater {
-                model: picker.results
-
-                Rectangle {
-                    id: option
-                    required property int index
-                    required property var modelData
-                    width: popup.availableWidth
-                    height: 30
-                    radius: 9
-                    color: option.index === picker.current ? Qt.alpha(Theme.text, 0.08) : "transparent"
-
-                    Row {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
-                        spacing: 8
-                        ContentText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            content: option.modelData.create === true ? "+" : picker.activator
-                            font.pixelSize: 13
-                            font.bold: true
-                            color: picker.activator === "@" ? Theme.resourceWeb : Theme.accentHover
-                        }
-                        ContentText {
-                            id: optionName
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, parent.width - 28)
-                            content: option.modelData.name
-                            elide: Text.ElideRight
-                            font.pixelSize: 13
-                            color: Theme.text
-                        }
-                        ContentText {                                  // where a sub-tag sits: "Maths"
-                            visible: text !== ""
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.max(0, parent.width - 28 - optionName.width - 8)
-                            content: option.modelData.hint === undefined ? "" : option.modelData.hint
-                            elide: Text.ElideRight
-                            font.pixelSize: 11
-                            color: Theme.textFaint
-                        }
-                    }
-                    HoverHandler { onHoveredChanged: if (hovered) picker.current = option.index }
-                    ClickHandler { onTapped: picker.accept(option.index) }
-                }
+            // Just under the cursor.
+            readonly property rect cursorRect: {
+                picker.target.text; picker.target.cursorPosition; picker.target.width   // re-evaluate
+                return picker.active ? picker.target.positionToRectangle(picker.target.cursorPosition)
+                                     : Qt.rect(0, 0, 0, 0)
             }
 
-            ContentText {
-                visible: picker.results.length === 0
-                width: popup.availableWidth
-                height: 30
-                leftPadding: 10
-                verticalAlignment: Text.AlignVCenter
-                content: picker.activator === "@" ? "No matching resource" : "No matching tag"
-                font.pixelSize: 13
-                color: Theme.textFaint
+            parent: picker.target
+            x: Math.max(0, Math.min(cursorRect.x, picker.target.width - width))
+            y: cursorRect.y + cursorRect.height + 4
+            width: 260
+            padding: 4
+            radius: 12
+            focus: false                                 // typing carries on in the text box
+            closePolicy: Popup.NoAutoClose
+
+            contentItem: Column {
+                spacing: 2
+
+                Repeater {
+                    model: picker.results
+
+                    Rectangle {
+                        id: option
+                        required property int index
+                        required property var modelData
+                        width: popup.availableWidth
+                        height: 30
+                        radius: 9
+                        color: option.index === picker.current ? Qt.alpha(Theme.text, 0.08) : "transparent"
+
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 8
+                            ContentText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                content: option.modelData.create === true ? "+" : picker.activator
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: picker.activator === "@" ? Theme.resourceWeb : Theme.accentHover
+                            }
+                            ContentText {
+                                id: optionName
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, parent.width - 28)
+                                content: option.modelData.name
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                                color: Theme.text
+                            }
+                            ContentText {                                  // where a sub-tag sits: "Maths"
+                                visible: text !== ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, parent.width - 28 - optionName.width - 8)
+                                content: option.modelData.hint === undefined ? "" : option.modelData.hint
+                                elide: Text.ElideRight
+                                font.pixelSize: 11
+                                color: Theme.textFaint
+                            }
+                        }
+                        HoverHandler { onHoveredChanged: if (hovered) picker.current = option.index }
+                        ClickHandler { onTapped: picker.accept(option.index) }
+                    }
+                }
+
+                ContentText {
+                    visible: picker.results.length === 0
+                    width: popup.availableWidth
+                    height: 30
+                    leftPadding: 10
+                    verticalAlignment: Text.AlignVCenter
+                    content: picker.activator === "@" ? "No matching resource" : "No matching tag"
+                    font.pixelSize: 13
+                    color: Theme.textFaint
+                }
             }
         }
     }

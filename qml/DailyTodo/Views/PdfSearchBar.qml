@@ -112,7 +112,6 @@ Item {
                 compact: true
                 focusPolicy: Qt.NoFocus
                 iconSource: Theme.iconClose
-                fallbackText: "×"
                 onClicked: bar.closed()
             }
         }

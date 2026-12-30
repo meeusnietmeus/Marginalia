@@ -103,7 +103,7 @@ Item {
                 iconSize: 13
                 textColor: hovered ? Theme.text : Theme.textFaint
                 onClicked: panel.folded = true
-                AppToolTip { text: "Fold this away"; shown: foldButton.hovered }
+                tip: "Fold this away"
             }
         }
         AppTextField {

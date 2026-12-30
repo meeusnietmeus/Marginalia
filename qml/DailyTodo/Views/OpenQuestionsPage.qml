@@ -28,6 +28,10 @@ Item {
     Component.onCompleted: view.oq.refresh()
 
     function openAt(resourceId, pageNumber) { controller.openResourceAtPage(resourceId, pageNumber || 0) }
+    // "Open at page 12", "Open at 4:05" (pageLabel: "Page 12", "At 4:05"), or just "Open"
+    function openLabel(page, pageLabel) {
+        return page > 0 ? "Open at " + pageLabel.replace(/^At /, "").toLowerCase() : "Open"
+    }
     function sectionParts(section) {          // "<id>|<page label>|<kind>|<name>"
         const parts = section.split("|")
         return { id: parseInt(parts[0]), label: parts[1], kind: parts[2], name: parts.slice(3).join("|") }
@@ -55,7 +59,7 @@ Item {
             }
             IconImage {
                 anchors.centerIn: parent
-                source: Theme.iconSave
+                source: Theme.iconCheck
                 sourceSize: Qt.size(30, 30)
                 color: Theme.window
             }
@@ -257,7 +261,7 @@ Item {
                     text: main.single ? view.oq.selectedName : "All questions"
                 }
                 CapsLabel {
-                    content: view.oq.shownCount + (view.oq.shownCount === 1 ? " to answer" : " to answer")
+                    content: view.oq.shownCount + " to answer"
                           + (main.single ? "" : "  ·  most first")
                     color: Theme.textFaint
                 }
@@ -349,13 +353,8 @@ Item {
                 property bool editing: false
 
                 function startEdit() {
-                    editArea.text = view.controller.toEditText(body)
                     editing = true
-                    Qt.callLater(() => editArea.grabFocus())
-                }
-                function saveEdit() {
-                    if (editArea.text.trim() !== "") view.oq.edit(noteId, editArea.text)
-                    editing = false
+                    editor.get().start(view.controller.toEditText(body))
                 }
                 function answer() {
                     if (answerArea.text.trim() === "") return
@@ -388,38 +387,51 @@ Item {
                             font.bold: true
                             baseColor: Theme.text
                         }
-                        NoteTextArea {
-                            id: editArea
+                        Lazy {
+                            id: editor
                             visible: card.editing
                             Layout.fillWidth: true
-                            autoGrow: true
-                            references: view.controller
-                            placeholderText: "Edit the question..."
-                            onSubmitted: card.saveEdit()
-                            onCancelled: card.editing = false
+                            sourceComponent: NoteTextArea {
+                                function start(question) {
+                                    text = question
+                                    grabFocus()
+                                }
+                                autoGrow: true
+                                references: view.controller
+                                placeholderText: "Edit the question..."
+                                onSubmitted: {
+                                    if (text.trim() !== "") view.oq.edit(card.noteId, text)
+                                    card.editing = false
+                                }
+                                onCancelled: card.editing = false
+                            }
                         }
                         // shown on hover: go there, edit
-                        IconButton {
-                            id: goButton
+                        Loader {
                             Layout.alignment: Qt.AlignTop
-                            compact: true
+                            Layout.preferredWidth: 64
+                            Layout.preferredHeight: 28
+                            active: cardHover.hovered || opacity > 0
                             opacity: cardHover.hovered ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: 120 } }
-                            iconSource: Theme.iconInApp
-                            textColor: Theme.textMuted
-                            onClicked: view.openAt(card.resourceId, card.page)
-                            AppToolTip { text: card.page > 0 ? "Open at " + card.pageLabel.toLowerCase() : "Open"; shown: goButton.hovered }
-                        }
-                        IconButton {
-                            id: editButton
-                            Layout.alignment: Qt.AlignTop
-                            compact: true
-                            opacity: cardHover.hovered && !card.editing ? 1 : 0
-                            Behavior on opacity { NumberAnimation { duration: 120 } }
-                            iconSource: Theme.iconEdit
-                            textColor: Theme.textMuted
-                            onClicked: card.startEdit()
-                            AppToolTip { text: "Edit"; shown: editButton.hovered }
+                            sourceComponent: Row {
+                                spacing: 8
+                                IconButton {
+                                    compact: true
+                                    iconSource: Theme.iconInApp
+                                    textColor: Theme.textMuted
+                                    tip: view.openLabel(card.page, card.pageLabel)
+                                    onClicked: view.openAt(card.resourceId, card.page)
+                                }
+                                IconButton {
+                                    visible: !card.editing
+                                    compact: true
+                                    iconSource: Theme.iconEdit
+                                    textColor: Theme.textMuted
+                                    tip: "Edit"
+                                    onClicked: card.startEdit()
+                                }
+                            }
                         }
                     }
 
@@ -447,27 +459,29 @@ Item {
 
                 ClickHandler {
                     acceptedButtons: Qt.RightButton
-                    onTapped: (eventPoint) => questionMenu.popup(eventPoint.position)
+                    onTapped: (eventPoint) => questionMenu.get().popup(eventPoint.position.x, eventPoint.position.y)
                 }
-                CrudMenu {
+                Lazy {
                     id: questionMenu
-                    onEditTriggered: card.startEdit()
-                    onDeleteTriggered: view.oq.delete(card.noteId)
-                    topBefore: [
-                        MenuIconButton {
-                            text: "Copy question for an LLM"
-                            iconSource: Theme.iconCopy
-                            onTriggered: view.controller.copyQuestionForLlm(card.body, "")
+                    sourceComponent: CrudMenu {
+                        onEditTriggered: card.startEdit()
+                        onDeleteTriggered: view.oq.delete(card.noteId)
+                        topBefore: [
+                            MenuIconButton {
+                                text: "Copy question for an LLM"
+                                iconSource: Theme.iconCopy
+                                onTriggered: view.controller.copyQuestionForLlm(card.body, "")
+                            }
+                        ]
+                        AppMenuItem {
+                            text: view.openLabel(card.page, card.pageLabel)
+                            iconSource: Theme.iconInApp
+                            onTriggered: view.openAt(card.resourceId, card.page)
                         }
-                    ]
-                    AppMenuItem {
-                        text: card.page > 0 ? "Open at " + card.pageLabel.toLowerCase() : "Open"
-                        iconSource: Theme.iconInApp
-                        onTriggered: view.openAt(card.resourceId, card.page)
-                    }
-                    AppMenuItem {
-                        text: "Convert to note"
-                        onTriggered: view.oq.convertToNote(card.noteId)
+                        AppMenuItem {
+                            text: "Convert to note"
+                            onTriggered: view.oq.convertToNote(card.noteId)
+                        }
                     }
                 }
             }
@@ -609,7 +623,7 @@ Item {
                             }
                             AppButton {
                                 visible: view.oq.selectedCanOpen || !main.single
-                                text: slide.page > 0 ? "Open at " + slide.pageLabel.toLowerCase() : "Open"
+                                text: view.openLabel(slide.page, slide.pageLabel)
                                 onClicked: view.openAt(slide.resourceId, slide.page)
                             }
                             AppButton {

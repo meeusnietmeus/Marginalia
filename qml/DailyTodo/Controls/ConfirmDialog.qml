@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import DailyTodo.Style
 
@@ -37,22 +36,14 @@ AppDialog {
             color: Theme.textMuted
             Layout.fillWidth: true
         }
-        RowLayout {
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Cancel"
-                onClicked: dialog.close()
-            }
-            AppButton {
-                text: dialog.confirmText
-                textColor: dialog.danger ? Theme.danger : Theme.accentText
-                filled: !dialog.danger
-                onClicked: {
-                    const item = dialog.payload
-                    dialog.close()
-                    dialog.confirmed(item)
-                }
+        DialogButtons {
+            acceptText: dialog.confirmText
+            danger: dialog.danger
+            onCancelled: dialog.close()
+            onAccepted: {
+                const item = dialog.payload
+                dialog.close()
+                dialog.confirmed(item)
             }
         }
     }

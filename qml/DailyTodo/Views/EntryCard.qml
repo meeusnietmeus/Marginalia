@@ -7,7 +7,7 @@ import DailyTodo.Controls
 // off the question by a thin line). A note or question about a highlighted passage shows the
 // passage above its text. A question without an answer shows a box to type the answer in; an
 // answer is edited in place. Notes and questions are edited by whoever hosts the card (edit() asks
-// for it with editRequested). Right-click asks for the context menu: menuRequested.
+// for it: editRequested). Right-click asks for the context menu: menuRequested.
 //
 // In a delegate, mark the optional roles you need as required (`required highlightId`) so the
 // model fills them in.
@@ -15,6 +15,7 @@ Item {
     id: card
 
     required property var controller
+    required property var session              // the tab's notes: takes the answers
     required property int noteId
     required property string body
     required property bool isQuestion
@@ -34,36 +35,25 @@ Item {
     readonly property real indent: isAnswer ? 22 : 0
     property bool editing: false               // an answer being edited in place
 
-    signal editRequested()
-    signal answerSubmitted(string text)
-    signal answerEdited(string text)
+    signal editRequested(string kind, string text)     // kind: note | question
     signal menuRequested(point position)
 
     function edit() {
-        if (isAnswer) startEdit()
-        else editRequested()
-    }
-    function startEdit() {
-        editArea.text = controller.toEditText(body)
+        if (!isAnswer) { editRequested(isQuestion ? "question" : "note", controller.toEditText(body)); return }
         editing = true
-        Qt.callLater(function () { editArea.grabFocus() })
-    }
-    function saveEdit() {
-        if (editArea.text.trim() !== "")
-            card.answerEdited(editArea.text)
-        editing = false
+        editor.get().start(controller.toEditText(body))
     }
 
     readonly property real pad: isAnswer ? 6 : 10
-    height: content.y + (editing ? editArea.height : label.implicitHeight) + pad
-            + (needsAnswer ? answerArea.height + 10 : 0)
+    height: content.y + (editing && editor.item ? editor.item.height : label.implicitHeight) + pad
+            + (answerBox.item ? answerBox.item.height + 10 : 0)
 
     HoverHandler { id: hover }
 
     QuietCard {
         visible: !card.isAnswer
         anchors.fill: parent
-        lit: card.hovered || card.editing || answerArea.activeFocus
+        lit: card.hovered || card.editing || (answerBox.item !== null && answerBox.item.writing)
         border.color: card.marked ? Qt.alpha(Theme.ringDone, 0.6) : lit ? Theme.hairlineStrong : Theme.hairline
         Rectangle {                             // marks the entry that was jumped to
             visible: card.marked
@@ -109,44 +99,56 @@ Item {
         font.bold: card.isQuestion
         baseColor: card.isAnswer ? Qt.lighter(Theme.textMuted, 1.15) : Theme.text
     }
-    NoteTextArea {                              // editing an answer (Ctrl+Enter saves, Esc cancels)
-        id: editArea
-        autoGrow: true
+    Lazy {                                      // editing an answer (Ctrl+Enter saves, Esc cancels)
+        id: editor
         visible: card.editing
         x: content.x
         y: content.y - 2
         width: content.width
-        placeholderText: "Edit the answer..."
-        references: card.controller
-        onSubmitted: card.saveEdit()
-        onCancelled: card.editing = false
+        sourceComponent: NoteTextArea {
+            function start(body) {
+                text = body
+                grabFocus()
+            }
+            autoGrow: true
+            placeholderText: "Edit the answer..."
+            references: card.controller
+            onSubmitted: {
+                if (text.trim() !== "") card.session.editNote(card.noteId, text)
+                card.editing = false
+            }
+            onCancelled: card.editing = false
+        }
     }
 
-    // not answered yet: type the answer right here
-    Rectangle {
-        visible: card.needsAnswer
+    Loader {                                    // not answered yet: type the answer right here
+        id: answerBox
+        active: card.needsAnswer
         x: 12
-        y: answerArea.y
-        width: 2
-        height: answerArea.height
-        radius: 1
-        color: Qt.alpha(Theme.info, 0.6)
-    }
-    NoteTextArea {
-        id: answerArea
-        autoGrow: true
-        visible: card.needsAnswer
-        x: 22
         y: label.y + label.height + 10
         width: parent.width - x - 10
-        placeholderText: "Write an answer... (Ctrl+Enter)"
-        references: card.controller
-        onSubmitted: {
-            if (text.trim() === "") return
-            card.answerSubmitted(text)
-            text = ""
+        sourceComponent: Item {
+            readonly property bool writing: answerArea.activeFocus
+            height: answerArea.height
+            Rectangle {
+                width: 2
+                height: parent.height
+                radius: 1
+                color: Qt.alpha(Theme.info, 0.6)
+            }
+            NoteTextArea {
+                id: answerArea
+                x: 10
+                width: parent.width - x
+                autoGrow: true
+                placeholderText: "Write an answer... (Ctrl+Enter)"
+                references: card.controller
+                onSubmitted: {
+                    if (text.trim() !== "") card.session.addAnswer(card.noteId, text)
+                }
+                onCancelled: focus = false
+            }
         }
-        onCancelled: focus = false
     }
 
     ClickHandler {

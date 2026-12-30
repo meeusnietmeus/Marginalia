@@ -81,7 +81,7 @@ AppDialog {
                 id: parentButton
                 Layout.fillWidth: true
                 text: dialog.parentId >= 0 ? dialog.parentPath : "None (a top-level tag)"
-                onClicked: parentMenu.popup(0, height + 4)
+                onClicked: parentMenu.toggleBelow(parentButton)
 
                 AppMenu {
                     id: parentMenu
@@ -94,7 +94,10 @@ AppDialog {
                         model: dialog.choices
                         AppMenuItem {
                             required property var modelData
-                            text: "    ".repeat(modelData.depth) + (modelData.depth > 0 ? "↳ " : "") + modelData.name
+                            text: modelData.name
+                            depth: modelData.depth
+                            iconSource: depth > 0 ? Theme.iconSubTag : ""
+                            iconTint: Theme.textFaint
                             highlighted: dialog.parentId === modelData.id
                             onTriggered: dialog.parentId = modelData.id
                         }
@@ -132,19 +135,11 @@ AppDialog {
             }
         }
 
-        RowLayout {
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            AppButton {
-                text: "Cancel"
-                onClicked: dialog.close()
-            }
-            AppButton {
-                text: dialog.editing ? "Save" : "Create"
-                filled: true
-                enabled: dialog.name !== ""
-                onClicked: dialog.submit()
-            }
+        DialogButtons {
+            acceptText: dialog.editing ? "Save" : "Create"
+            acceptEnabled: dialog.name !== ""
+            onAccepted: dialog.submit()
+            onCancelled: dialog.close()
         }
     }
 }

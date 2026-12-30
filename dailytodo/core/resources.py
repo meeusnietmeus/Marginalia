@@ -15,6 +15,7 @@ from urllib.parse import unquote, urlparse
 from .markdown import cut_at
 from .models import Resource, ResourceId, TagId
 from .video import is_youtube
+from .wording import counted
 
 ResourceKind = Literal["pdf", "word", "excel", "powerpoint", "flowchart", "file", "web", "video", "link"]
 
@@ -135,7 +136,7 @@ def delete_warning(name: str, notes: int, questions: int, todos: int) -> str:
     the plain warning; otherwise it says what hangs on it and what happens to that."""
     head = f'Delete "{name}"?'
     parts = [
-        f"{count} {word}{'' if count == 1 else 's'}"
+        counted(count, word)
         for count, word in ((notes, "note"), (questions, "question"), (todos, "todo"))
         if count
     ]

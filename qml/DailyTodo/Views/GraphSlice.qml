@@ -24,51 +24,21 @@ Item {
     property int done: 0
     property int total: 0
 
-    readonly property real tickStep: 12
     readonly property real dialSize: isToday ? 42 : 36
     readonly property real rulerTop: isFirst ? headerY : 0
 
     // the hairline and its ticks; after the last day they fade out over Theme.graphFadeLength
-    Item {
-        id: ruler
+    Ruler {
+        vertical: true
         x: Theme.graphX
         y: slice.rulerTop
         width: 10
         height: slice.height - y + 1                  // +1: no gap between slices
-        // where the fade starts and how far it runs (ruler coordinates); no fade but on the last day
-        readonly property real fadeFrom: slice.isLast ? Math.max(slice.headerY - slice.rulerTop + 24, height - Theme.graphFadeLength) : height
-        readonly property real fadeLength: Math.max(1, height - fadeFrom)
-        function strength(y) { return y <= fadeFrom ? 1 : Math.max(0, 1 - (y - fadeFrom) / fadeLength) }
-
-        Rectangle {
-            width: 1
-            height: parent.height
-            color: Theme.hairlineStrong
-            gradient: slice.isLast ? fade : null
-            Gradient {
-                id: fade
-                GradientStop { position: 0; color: Theme.hairlineStrong }
-                GradientStop { position: ruler.fadeFrom / Math.max(1, ruler.height); color: Theme.hairlineStrong }
-                GradientStop { position: 1; color: "transparent" }
-            }
-        }
-        Repeater {
-            id: ticks
-            // first tick at the next multiple of tickStep in list coordinates
-            readonly property real first: (slice.tickStep - (slice.offset + slice.rulerTop) % slice.tickStep) % slice.tickStep
-            model: Math.max(0, Math.ceil((ruler.height - first) / slice.tickStep))
-            Rectangle {
-                required property int index
-                readonly property real listY: slice.offset + slice.rulerTop + ticks.first + index * slice.tickStep
-                readonly property bool major: Math.round(listY / slice.tickStep) % 5 === 0
-                x: 1
-                y: ticks.first + index * slice.tickStep
-                width: major ? 7 : 4
-                height: 1
-                color: major ? Theme.hairlineStrong : Theme.hairline
-                opacity: ruler.strength(y)
-            }
-        }
+        interval: 12
+        offset: slice.offset + slice.rulerTop
+        shortTick: 5
+        longTick: 8
+        fadeFrom: slice.isLast ? Math.max(slice.headerY - slice.rulerTop + 24, height - Theme.graphFadeLength) : height
     }
 
     // the hairline from the dial to the title
@@ -95,20 +65,22 @@ Item {
         }
 
         // today glows red once, softly
-        RectangularShadow {
-            id: glow
-            visible: slice.isToday
+        Loader {
+            active: slice.isToday
             anchors.fill: disc
-            radius: dial.discRadius
-            blur: 18
-            spread: 2
-            color: Qt.alpha(Theme.now, 0.45)
-            opacity: 0
-            SequentialAnimation {
-                running: slice.isToday
-                PauseAnimation { duration: 300 }
-                NumberAnimation { target: glow; property: "opacity"; to: 1; duration: 450; easing.type: Easing.OutCubic }
-                NumberAnimation { target: glow; property: "opacity"; to: 0.25; duration: 1400; easing.type: Easing.InOutSine }
+            sourceComponent: RectangularShadow {
+                id: glow
+                radius: dial.discRadius
+                blur: 18
+                spread: 2
+                color: Qt.alpha(Theme.now, 0.45)
+                opacity: 0
+                SequentialAnimation {
+                    running: true
+                    PauseAnimation { duration: 300 }
+                    NumberAnimation { target: glow; property: "opacity"; to: 1; duration: 450; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: glow; property: "opacity"; to: 0.25; duration: 1400; easing.type: Easing.InOutSine }
+                }
             }
         }
         // the raised squircle

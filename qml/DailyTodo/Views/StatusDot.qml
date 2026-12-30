@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.impl  // IconImage
 import DailyTodo.Style
 
 // How far along a resource is, as a small round glyph in the status's own colour:
@@ -41,12 +42,13 @@ Item {
         radius: width / 2
         color: dot.tint
     }
-    Text {                                               // finished: a tick
-        visible: dot.status === "finished" && dot.size >= 9
+    Loader {                                             // finished: a tick
+        active: dot.status === "finished" && dot.size >= 9
         anchors.centerIn: parent
-        text: "✓"
-        font.pixelSize: dot.size * 0.78
-        font.bold: true
-        color: Theme.window
+        sourceComponent: IconImage {
+            source: Theme.iconCheckBold
+            sourceSize: Qt.size(Math.round(dot.size * 0.75), Math.round(dot.size * 0.75))
+            color: Theme.window
+        }
     }
 }

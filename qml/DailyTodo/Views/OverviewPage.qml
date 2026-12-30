@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import DailyTodo.Style
 import DailyTodo.Controls
@@ -22,7 +21,7 @@ Item {
     function showTodo(todoId) {
         const place = controller.todoPlace(todoId)
         if (place.list === "timeline") dayView.showTodo(place.row, todoId)
-        else if (place.list === "backlog") backlogPanel.showTodo(place.row)
+        else if (place.list === "backlog" && backlogColumn.item) backlogColumn.item.showTodo(place.row)
     }
 
     // Left column: Jump back in (as tall as its rows, at most half the column; always visible)
@@ -38,25 +37,28 @@ Item {
         anchors.top: parent.top
     }
 
-    LibraryPanel {
-        controller: page.controller
-        actions: page.actions
+    // The side columns are made in the background once the window is there, and fade in: the timeline
+    // doesn't have to wait for them.
+    component SideLoader: Loader {
+        asynchronous: true
         width: page.sideWidth
+        anchors.bottom: parent.bottom
+        z: 1
+        opacity: status === Loader.Ready ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    }
+    SideLoader {
         anchors.left: parent.left
         anchors.top: recent.bottom
-        anchors.bottom: parent.bottom
-        z: 1
+        sourceComponent: LibraryPanel { controller: page.controller; actions: page.actions }
     }
-
-    BacklogPanel {
-        id: backlogPanel
-        controller: page.controller
-        width: page.sideWidth
+    SideLoader {
+        id: backlogColumn
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: parent.bottom
-        z: 1
+        sourceComponent: BacklogPanel { controller: page.controller }
     }
+
     ColumnLayout {
         width: page.centerWidth
         anchors.horizontalCenter: parent.horizontalCenter

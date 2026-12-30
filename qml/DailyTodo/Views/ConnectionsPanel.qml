@@ -98,7 +98,7 @@ ColumnLayout {
         delegate: Item {
             id: row
             required property var modelData
-            width: list.width - 8
+            width: list.width
             height: 38
 
             QuietCard {

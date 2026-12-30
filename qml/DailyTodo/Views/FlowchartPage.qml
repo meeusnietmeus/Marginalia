@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Shapes
 import DailyTodo.Style
 import DailyTodo.Controls
@@ -1958,7 +1957,7 @@ Item {
                 textColor: hovered || active ? Theme.text : Theme.textMuted
                 onClicked: {
                     attachMenu.choices = view.controller.documentChoices()
-                    attachMenu.popup(attachButton, 0, attachButton.height + 6)
+                    attachMenu.toggleBelow(attachButton, 6)
                 }
                 AppToolTip {
                     text: view.attachedTo >= 0 ? "Attach it to another document" : "Attach it to a document"
@@ -1978,7 +1977,7 @@ Item {
         iconSource: Theme.iconSparkles
         active: moreMenu.visible
         textColor: hovered || active ? Theme.text : Theme.textMuted
-        onClicked: moreMenu.visible ? moreMenu.close() : moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height + 8)
+        onClicked: moreMenu.toggleBelow(moreButton, 8, true)
         AppToolTip { text: "Make it with AI, and the file"; shown: moreButton.hovered && !moreMenu.visible }
     }
 
@@ -1993,16 +1992,6 @@ Item {
     // ------------------------------------------------------------------ the menus
     readonly property bool menuOpen: nodeMenu.visible || groupMenu.visible || edgeMenu.visible || gridMenu.visible || sectionMenu.visible
 
-    component Entry: AppMenuItem {               // an entry that isn't always there
-        property bool shown: true
-        visible: shown
-        height: shown ? implicitHeight : 0
-    }
-    component Line: AppMenuSeparator {
-        property bool shown: true
-        visible: shown
-        height: shown ? implicitHeight : 0
-    }
     component Colours: Item {
         id: colours
         property string current
@@ -2062,95 +2051,95 @@ Item {
         id: nodeMenu
         property var info: ({ id: "", note: false, tint: "", page: 0, body: false, collapsed: false,
                               children: false, list: false, arrows: false, item: "" })
-        Entry {
+        AppMenuItem {
             text: nodeMenu.info.note ? "Edit text" : "Rename"
             hint: "Enter"
             iconSource: Theme.iconEdit
             onTriggered: view.editNode(nodeMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: !nodeMenu.info.note
             text: nodeMenu.info.body ? "Edit description" : "Add a description"
             iconSource: Theme.iconAbbreviations
             onTriggered: view.openDetails(nodeMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: nodeMenu.info.page > 0 && view.attachedTo >= 0
             text: "Open page " + nodeMenu.info.page
             iconSource: Theme.iconExternal
             onTriggered: view.openPage(nodeMenu.info.page)
         }
-        Line { shown: !nodeMenu.info.note }
-        Entry {
+        AppMenuSeparator { shown: !nodeMenu.info.note }
+        AppMenuItem {
             shown: !nodeMenu.info.note
             text: "Add connected node"
             hint: nodeMenu.info.list ? "" : "Tab"
             iconSource: Theme.iconArrowRight
             onTriggered: view.addConnected(nodeMenu.info.id, "right")
         }
-        Entry {
+        AppMenuItem {
             shown: !nodeMenu.info.note
             text: "Add list item"
             hint: nodeMenu.info.list ? "Tab" : ""
             iconSource: Theme.iconListPlus
             onTriggered: view.addListItem(nodeMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: nodeMenu.info.item !== ""
             text: "Add item below this one"
             iconSource: Theme.iconPlus
             onTriggered: view.addListItem(nodeMenu.info.item, nodeMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: nodeMenu.info.children
             text: nodeMenu.info.list ? "Show list as arrows" : "Show children as a list"
             iconSource: nodeMenu.info.list ? Theme.iconCurve : Theme.iconListTree
             onTriggered: view.setChildrenList(nodeMenu.info.id, !nodeMenu.info.list)
         }
-        Entry {
+        AppMenuItem {
             shown: nodeMenu.info.arrows
             text: "Straighten arrows"
             iconSource: Theme.iconCurve
             onTriggered: view.straighten([nodeMenu.info.id])
         }
-        Line { shown: nodeMenu.info.children }
-        Entry {
+        AppMenuSeparator { shown: nodeMenu.info.children }
+        AppMenuItem {
             shown: nodeMenu.info.children
             text: nodeMenu.info.collapsed ? "Unfold" : "Fold"
             iconSource: nodeMenu.info.collapsed ? Theme.iconChevronDown : Theme.iconChevronUp
             onTriggered: view.toggleCollapsed(nodeMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: nodeMenu.info.children
             text: "Show only the next level"
             iconSource: Theme.iconChevronsUpDown
             onTriggered: view.showNextLevel(nodeMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: nodeMenu.info.children
             text: "Unfold everything below"
             iconSource: Theme.iconExpand
             onTriggered: view.showAllBelow(nodeMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: nodeMenu.info.children
             text: "Select with everything below"
             iconSource: Theme.iconFlowchart
             onTriggered: view.setSelection([nodeMenu.info.id].concat(view.descendants(nodeMenu.info.id)))
         }
-        Line {}
+        AppMenuSeparator {}
         Colours {
             current: nodeMenu.info.tint
             onPicked: (color) => { nodeMenu.close(); view.setColor(color) }
         }
-        Line {}
-        Entry {
+        AppMenuSeparator {}
+        AppMenuItem {
             text: "Duplicate"
             hint: "Ctrl+D"
             iconSource: Theme.iconCopy
             onTriggered: view.duplicateSelected()
         }
-        Entry {
+        AppMenuItem {
             text: "Delete"
             hint: "Del"
             iconSource: Theme.iconTrash
@@ -2161,30 +2150,30 @@ Item {
     AppMenu {
         id: sectionMenu
         property var info: ({ id: "", tint: "", filled: false })
-        Entry { text: "Rename"; hint: "Enter"; iconSource: Theme.iconEdit; onTriggered: view.editSection(sectionMenu.info.id) }
-        Entry {
+        AppMenuItem { text: "Rename"; hint: "Enter"; iconSource: Theme.iconEdit; onTriggered: view.editSection(sectionMenu.info.id) }
+        AppMenuItem {
             shown: sectionMenu.info.filled
             text: "Fit to its nodes"
             iconSource: Theme.iconFit
             onTriggered: view.fitSection(sectionMenu.info.id)
         }
-        Entry {
+        AppMenuItem {
             shown: sectionMenu.info.filled
             text: "Select its nodes"
             iconSource: Theme.iconFlowchart
             onTriggered: view.setSelection(view.contentsOf(sectionMenu.info.id).nodes)
         }
-        Line {}
+        AppMenuSeparator {}
         Colours { current: sectionMenu.info.tint; onPicked: (color) => { sectionMenu.close(); view.setColor(color) } }
-        Line {}
-        Entry { text: "Duplicate with its nodes"; hint: "Ctrl+D"; iconSource: Theme.iconCopy; onTriggered: view.duplicateSelected() }
-        Entry {
+        AppMenuSeparator {}
+        AppMenuItem { text: "Duplicate with its nodes"; hint: "Ctrl+D"; iconSource: Theme.iconCopy; onTriggered: view.duplicateSelected() }
+        AppMenuItem {
             text: "Remove section"
             hint: "Del"
             iconSource: Theme.iconClose
             onTriggered: view.removeSelected()
         }
-        Entry {
+        AppMenuItem {
             shown: sectionMenu.info.filled
             text: "Delete with its nodes"
             iconSource: Theme.iconTrash
@@ -2197,25 +2186,25 @@ Item {
     }
     AppMenu {
         id: groupMenu
-        Entry {
+        AppMenuItem {
             shown: view.selectionCount > 0
             text: "Put in a section"
             hint: "Ctrl+G"
             iconSource: Theme.iconSection
             onTriggered: view.addSectionAround()
         }
-        Entry { shown: view.selectionCount > 1; text: "Line up tops"; iconSource: Theme.iconAlignTops; onTriggered: view.alignSelection("ny") }
-        Entry { shown: view.selectionCount > 1; text: "Line up left sides"; iconSource: Theme.iconAlignLefts; onTriggered: view.alignSelection("nx") }
-        Entry {
+        AppMenuItem { shown: view.selectionCount > 1; text: "Line up tops"; iconSource: Theme.iconAlignTops; onTriggered: view.alignSelection("ny") }
+        AppMenuItem { shown: view.selectionCount > 1; text: "Line up left sides"; iconSource: Theme.iconAlignLefts; onTriggered: view.alignSelection("nx") }
+        AppMenuItem {
             text: "Straighten arrows"
             iconSource: Theme.iconCurve
             onTriggered: view.straighten(Object.keys(view.selection))
         }
-        Line {}
+        AppMenuSeparator {}
         Colours { current: "-"; onPicked: (color) => { groupMenu.close(); view.setColor(color) } }
-        Line {}
-        Entry { text: "Duplicate"; hint: "Ctrl+D"; iconSource: Theme.iconCopy; onTriggered: view.duplicateSelected() }
-        Entry {
+        AppMenuSeparator {}
+        AppMenuItem { text: "Duplicate"; hint: "Ctrl+D"; iconSource: Theme.iconCopy; onTriggered: view.duplicateSelected() }
+        AppMenuItem {
             text: "Delete " + view.itemCount
             hint: "Del"
             iconSource: Theme.iconTrash
@@ -2227,26 +2216,26 @@ Item {
         id: edgeMenu
         property bool list: false
         property string kind: ""
-        Entry {
+        AppMenuItem {
             shown: !edgeMenu.list
             text: "Label"
             hint: "Enter"
             iconSource: Theme.iconEdit
             onTriggered: view.editLabel(view.selectedEdge)
         }
-        Entry {
+        AppMenuItem {
             shown: !edgeMenu.list
             text: edgeMenu.kind === "relation" ? "Make it a sequence" : "Make it a relation"
             iconSource: edgeMenu.kind === "relation" ? Theme.iconArrowRight : Theme.iconRelation
             onTriggered: view.setKind(view.selectedEdge, edgeMenu.kind === "relation" ? "" : "relation")
         }
-        Entry {
+        AppMenuItem {
             shown: !edgeMenu.list
             text: "Turn around"
             iconSource: Theme.iconReverse
             onTriggered: view.reverseEdge(view.selectedEdge)
         }
-        Entry {
+        AppMenuItem {
             shown: !edgeMenu.list
             text: "Straighten"
             iconSource: Theme.iconCurve
@@ -2256,32 +2245,32 @@ Item {
                                                                                 { fromSide: "", toSide: "" })))
             }
         }
-        Entry {
+        AppMenuItem {
             text: edgeMenu.list ? "Show as an arrow" : "Show as a list item"
             iconSource: edgeMenu.list ? Theme.iconArrowRight : Theme.iconListTree
             onTriggered: view.setEdgeList(view.selectedEdge, !edgeMenu.list)
         }
-        Line {}
-        Entry { text: "Delete"; hint: "Del"; iconSource: Theme.iconTrash; tint: Theme.danger; onTriggered: view.removeSelected() }
+        AppMenuSeparator {}
+        AppMenuItem { text: "Delete"; hint: "Del"; iconSource: Theme.iconTrash; tint: Theme.danger; onTriggered: view.removeSelected() }
     }
     AppMenu {
         id: gridMenu
         property var at: ({ x: 0, y: 0 })
-        Entry { text: "New node here"; iconSource: Theme.iconPlus; onTriggered: view.addNodeAt(gridMenu.at.x, gridMenu.at.y, false) }
-        Entry {
+        AppMenuItem { text: "New node here"; iconSource: Theme.iconPlus; onTriggered: view.addNodeAt(gridMenu.at.x, gridMenu.at.y, false) }
+        AppMenuItem {
             text: "New section here"
             iconSource: Theme.iconSection
             onTriggered: view.insertSection(gridMenu.at.x, gridMenu.at.y, 420, 280)
         }
-        Entry { text: "New note here"; iconSource: Theme.iconNote; onTriggered: view.addNodeAt(gridMenu.at.x, gridMenu.at.y, true) }
-        Line { shown: view.nodeCount > 0 }
-        Entry { shown: view.nodeCount > 0; text: "Select all"; hint: "Ctrl+A"; iconSource: Theme.iconGrid; onTriggered: view.selectAll() }
-        Entry { shown: view.nodeCount > 0; text: "Fit everything"; iconSource: Theme.iconFit; onTriggered: view.fit(true) }
+        AppMenuItem { text: "New note here"; iconSource: Theme.iconNote; onTriggered: view.addNodeAt(gridMenu.at.x, gridMenu.at.y, true) }
+        AppMenuSeparator { shown: view.nodeCount > 0 }
+        AppMenuItem { shown: view.nodeCount > 0; text: "Select all"; hint: "Ctrl+A"; iconSource: Theme.iconGrid; onTriggered: view.selectAll() }
+        AppMenuItem { shown: view.nodeCount > 0; text: "Fit everything"; iconSource: Theme.iconFit; onTriggered: view.fit(true) }
     }
     AppMenu {
         id: attachMenu
         property var choices: []
-        Entry {
+        AppMenuItem {
             shown: view.attachedTo >= 0
             text: "Not attached"
             iconSource: Theme.iconClose
@@ -2297,7 +2286,7 @@ Item {
                 onTriggered: view.controller.setAttachment(view.resourceId, modelData.id)
             }
         }
-        Entry {
+        AppMenuItem {
             shown: attachMenu.choices.length === 0
             enabled: false
             text: "No PDFs or presentations in this workspace"

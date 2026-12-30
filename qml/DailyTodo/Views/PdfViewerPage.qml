@@ -16,6 +16,7 @@ import DailyTodo.Controls
 // page) or global (no page). A question without an answer shows a box to type the answer in.
 Item {
     id: view
+    readonly property Item page: view        // (for a component whose own property is called `view`)
 
     required property var controller
     required property var actions            // the resource menu and dialogs (ResourceActions)
@@ -128,7 +129,7 @@ Item {
         light: { desk: "#f3f0ea", text: "#201c18", faint: "#8a847a" }
     })
     readonly property var tone: tones[readingTone]
-    property int visibilityBeforeReading: Window.AutoVisibility
+    property int visibilityBeforeReading: Window.AutomaticVisibility
 
     function setReading(on) {
         if (on === reading || (on && !hasDocument)) return
@@ -312,7 +313,7 @@ Item {
                 view.slideAnnotations = view.controller.presentationAnnotations(id)
         }
     }
-    PresentationInfoDialog { id: presentationInfo; controller: view.controller }
+    Lazy { id: presentationInfo; sourceComponent: PresentationInfoDialog { controller: view.controller } }
 
     function updateCurrentPage() {
         if (doc.pageCount === 0) return
@@ -348,6 +349,8 @@ Item {
             updateCurrentPage()
         })
     }
+
+    function resetZoom() { zoomBy(1 / zoom, pages.width / 2, pages.height / 2) }
 
     // ---- Autoscroll: hold the middle button, move the pointer away from the marker to scroll
     // (faster the further away); releasing the button stops it.
@@ -436,7 +439,7 @@ Item {
     Shortcut {
         sequence: "B"
         enabled: view.visible && view.hasDocument && !view.noteBoxOpen && !view.reading
-        onActivated: bookmarksPopup.show()
+        onActivated: bookmarks.show()
     }
     // H highlights the selected text for good
     Shortcut {
@@ -594,48 +597,24 @@ Item {
     }
 
     // ------------------------------------------------ list entries (shared by local and global)
-    // Right-click on an entry: Edit / Delete / move between global and local. One pair of menus
-    // serves every entry; `entry` is the delegate that opened it (it has noteId and edit()).
-    function showEntryMenu(entry, position) {
-        const menu = entry.isGlobal ? globalMenu : localMenu
-        const p = entry.mapToItem(view, position.x, position.y)
-        menu.entry = entry
-        menu.popup(p.x, p.y)
-    }
-
-    CrudMenu {
+    // Right-click on an entry: Edit / Delete / move between global and local.
+    EntryMenu {
         id: localMenu
-        property Item entry
-        // answers can't be tied to a highlight (only the note or question itself)
-        readonly property bool linkable: entry !== null && entry.canLink
-        // a note can become a question, an unanswered question a note; answers stay answers
-        readonly property bool convertible: entry !== null && !entry.isAnswer
-                                            && !(entry.isQuestion && entry.answered)
+        parent: view
+        controller: view.controller
+        session: view.session
         readonly property bool canUseSelection: view.activeSelection !== null
                                                 && view.activeSelection.page === view.currentPage
-        onEditTriggered: entry.edit()
-        onDeleteTriggered: view.session.deleteNote(entry.noteId)
-        topBefore: [
-            MenuIconButton {
-                visible: localMenu.entry !== null && localMenu.entry.isQuestion
-                text: "Copy question for an LLM"
-                iconSource: Theme.iconCopy
-                onTriggered: view.controller.copyQuestionForLlm(localMenu.entry.body, localMenu.entry.quote)
-            }
-        ]
+        // answers can't be tied to a highlight (only the note or question itself)
+        readonly property bool linkable: entry !== null && entry.canLink
+
         AppMenuItem {
             text: "Move to global"
             onTriggered: view.session.moveToGlobal(localMenu.entry.noteId)
         }
+        EntryMenu.ConvertItem { of: localMenu }
         AppMenuItem {
-            visible: localMenu.convertible
-            height: visible ? implicitHeight : 0
-            text: localMenu.entry && localMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
-            onTriggered: view.session.setQuestion(localMenu.entry.noteId, !localMenu.entry.isQuestion)
-        }
-        AppMenuItem {
-            visible: localMenu.linkable && localMenu.entry.highlightId < 0 && localMenu.canUseSelection
-            height: visible ? implicitHeight : 0
+            shown: localMenu.linkable && localMenu.entry.highlightId < 0 && localMenu.canUseSelection
             text: "Link to selected text"
             onTriggered: {
                 const id = view.highlightSelection()
@@ -643,11 +622,25 @@ Item {
             }
         }
         AppMenuItem {
-            visible: localMenu.linkable && localMenu.entry.highlightId >= 0
-            height: visible ? implicitHeight : 0
+            shown: localMenu.linkable && localMenu.entry.highlightId >= 0
             text: "Unlink from highlight"
             onTriggered: view.session.unlinkNote(localMenu.entry.noteId)
         }
+    }
+    EntryMenu {
+        id: globalMenu
+        parent: view
+        controller: view.controller
+        session: view.session
+        AppMenuItem {
+            text: "To local (this page)"
+            onTriggered: view.session.moveToPage(globalMenu.entry.noteId, view.currentPage)
+        }
+        AppMenuItem {
+            text: "To local: choose a page..."
+            onTriggered: pagePrompt.ask(globalMenu.entry.noteId)
+        }
+        EntryMenu.ConvertItem { of: globalMenu }
     }
 
     // Left-click on a highlight: pick its colour from a row of swatches.
@@ -701,34 +694,6 @@ Item {
                                                    page: highlightMenu.highlight.page })
         }
     }
-    CrudMenu {
-        id: globalMenu
-        property Item entry
-        onEditTriggered: entry.edit()
-        onDeleteTriggered: view.session.deleteNote(entry.noteId)
-        topBefore: [
-            MenuIconButton {
-                visible: globalMenu.entry !== null && globalMenu.entry.isQuestion
-                text: "Copy question for an LLM"
-                iconSource: Theme.iconCopy
-                onTriggered: view.controller.copyQuestionForLlm(globalMenu.entry.body, "")
-            }
-        ]
-        AppMenuItem {
-            text: "To local (this page)"
-            onTriggered: view.session.moveToPage(globalMenu.entry.noteId, view.currentPage)
-        }
-        AppMenuItem {
-            text: "To local: choose a page..."
-            onTriggered: pagePrompt.ask(globalMenu.entry.noteId)
-        }
-        AppMenuItem {
-            visible: globalMenu.entry !== null && !globalMenu.entry.isAnswer && !(globalMenu.entry.isQuestion && globalMenu.entry.answered)
-            height: visible ? implicitHeight : 0
-            text: globalMenu.entry && globalMenu.entry.isQuestion ? "Convert to note" : "Convert to question"
-            onTriggered: view.session.setQuestion(globalMenu.entry.noteId, !globalMenu.entry.isQuestion)
-        }
-    }
 
     // One entry of any of the lists: a note, or a question or one of its answers (EntryCard).
     // Hovering one that is tied to a highlight makes that highlight pulse in the PDF.
@@ -743,12 +708,10 @@ Item {
             required quoteColor
             width: ListView.view.width
             controller: view.controller
+            session: view.session
             marked: noteId === view.markedNote
-            onEditRequested: view.openBox(isQuestion ? "question" : "note",
-                                          { editId: noteId, text: view.controller.toEditText(body) })
-            onAnswerSubmitted: (text) => view.session.addAnswer(noteId, text)
-            onAnswerEdited: (text) => view.session.editNote(noteId, text)
-            onMenuRequested: (position) => view.showEntryMenu(entry, position)
+            onEditRequested: (kind, text) => view.openBox(kind, { editId: noteId, text: text })
+            onMenuRequested: (position) => (isGlobal ? globalMenu : localMenu).openFor(entry, position)
             onHoveredChanged: if (highlightId >= 0) view.glowHighlight = hovered ? highlightId : -1
             Component.onDestruction: if (view.glowHighlight === highlightId) view.glowHighlight = -1
         }
@@ -787,19 +750,11 @@ Item {
                 inputMethodHints: Qt.ImhDigitsOnly
                 onAccepted: pagePrompt.confirm()
             }
-            RowLayout {
-                spacing: 8
-                Item { Layout.fillWidth: true }
-                AppButton {
-                    text: "Cancel"
-                    onClicked: pagePrompt.close()
-                }
-                AppButton {
-                    text: "Move"
-                    filled: true
-                    enabled: pageInput.acceptableInput
-                    onClicked: pagePrompt.confirm()
-                }
+            DialogButtons {
+                acceptText: "Move"
+                acceptEnabled: pageInput.acceptableInput
+                onAccepted: pagePrompt.confirm()
+                onCancelled: pagePrompt.close()
             }
         }
     }
@@ -851,50 +806,29 @@ Item {
             Layout.leftMargin: 14
             spacing: 18
 
-            // The flowcharts attached to this document, and a new one: a plain icon, with a count.
-            IconButton {
-                id: flowchartButton
+            // The flowcharts attached to this document, and a new one.
+            DocumentTool {
+                id: flowcharts
                 visible: view.hasDocument               // a PDF or a presentation
                 property var charts: []
                 function refresh() { charts = view.resourceId >= 0 ? view.controller.flowchartsOf(view.resourceId) : [] }
                 Component.onCompleted: refresh()
                 Connections {
                     target: view
-                    function onResourceIdChanged() { flowchartButton.refresh() }
+                    function onResourceIdChanged() { flowcharts.refresh() }
                 }
                 Connections {
                     target: view.controller
-                    function onAttachmentsChanged() { flowchartButton.refresh() }
-                    function onResourceViewChanged() { flowchartButton.refresh() }
+                    function onAttachmentsChanged() { flowcharts.refresh() }
+                    function onResourceViewChanged() { flowcharts.refresh() }
                 }
-                height: 34
-                compact: true
+                label: "Flowcharts"
                 iconSource: Theme.iconFlowchart
-                textColor: flowchartButton.hovered || flowchartMenu.visible ? Theme.text : Theme.textMuted
-                onClicked: flowchartMenu.visible ? flowchartMenu.close() : flowchartMenu.open()
-
-                PillLabel {                          // how many there are
-                    visible: flowchartButton.charts.length > 0
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.rightMargin: -6
-                    anchors.topMargin: -2
-                    height: 16
-                    width: Math.max(16, implicitWidth - 6)
-                    text: flowchartButton.charts.length
-                    tint: Theme.resourceFlowchart
-                    textColor: Theme.text
-                }
-                AppToolTip {
-                    text: "Flowcharts"
-                    shown: flowchartButton.hovered && !flowchartMenu.visible
-                }
-                AppMenu {
-                    id: flowchartMenu
-                    x: 0
-                    y: -height - 8
+                count: charts.length
+                countTint: Theme.resourceFlowchart
+                panel: AppMenu {
                     Repeater {
-                        model: flowchartButton.charts
+                        model: flowcharts.charts
                         AppMenuItem {
                             required property var modelData
                             text: modelData.name
@@ -903,7 +837,7 @@ Item {
                             onTriggered: view.controller.openResourceById(modelData.id)
                         }
                     }
-                    AppMenuSeparator { visible: flowchartButton.charts.length > 0 }
+                    AppMenuSeparator { shown: flowcharts.charts.length > 0 }
                     AppMenuItem {
                         text: "New flowchart"
                         iconSource: Theme.iconPlus
@@ -911,313 +845,38 @@ Item {
                     }
                 }
             }
-
-            // The bookmarks of this document: pages marked with a title. A list floating above
-            // the button, with a field on top to bookmark the page that is showing (B opens it
-            // there). A click on one goes to its page; right-click renames or removes it.
-            IconButton {
-                id: bookmarksButton
+            // Pages marked with a title. B opens the list with the field ready to name this page.
+            DocumentTool {
+                id: bookmarks
                 visible: view.hasDocument
-                height: 34
-                compact: true
+                label: "Bookmarks (B)"
                 iconSource: view.pageBookmarked(view.currentPage) ? Theme.iconBookmarkFilled : Theme.iconBookmark
-                textColor: bookmarksButton.hovered || bookmarksPopup.visible ? Theme.text : Theme.textMuted
-                onClicked: bookmarksPopup.visible ? bookmarksPopup.close() : bookmarksPopup.show()
-
-                PillLabel {                          // how many there are
-                    visible: view.bookmarkList.length > 0
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.rightMargin: -6
-                    anchors.topMargin: -2
-                    height: 16
-                    width: Math.max(16, implicitWidth - 6)
-                    text: view.bookmarkList.length
-                    tint: Theme.accent
-                    textColor: Theme.text
-                }
-                AppToolTip {
-                    text: "Bookmarks (B)"
-                    shown: bookmarksButton.hovered && !bookmarksPopup.visible
-                }
-                Popup {
-                    id: bookmarksPopup
-                    // open with the field ready to name a bookmark for the page that is showing
-                    function show() {
-                        newBookmark.text = ""
-                        open()
-                        newBookmark.forceActiveFocus()
-                    }
-                    function add() {
-                        if (newBookmark.text.trim() === "") return
-                        view.session.addBookmark(view.currentPage, newBookmark.text)
-                        newBookmark.text = ""
-                    }
-
-                    x: 0
-                    y: -height - 8
-                    width: Math.min(Math.max(view.sideWidth, 300), 380)
-                    height: Math.min(newBookmark.height + 10 + bookmarksView.contentHeight
-                                     + (view.bookmarkList.length === 0 ? emptyBookmarks.implicitHeight + 8 : 0)
-                                     + topPadding + bottomPadding, 380)
-                    padding: 8
-                    focus: true
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-                    background: Surface { elevation: 2; radius: 14 }
-                    enter: Transition {
-                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 110 }
-                        NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: 140; easing.type: Easing.OutCubic }
-                    }
-                    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
-
-                    AppTextField {
-                        id: newBookmark
-                        width: parent.width
-                        implicitHeight: 34
-                        font.pixelSize: 13
-                        placeholderText: "Bookmark page " + view.currentPage + "... (Enter)"
-                        onAccepted: bookmarksPopup.add()
-                    }
-                    Text {
-                        id: emptyBookmarks
-                        visible: view.bookmarkList.length === 0
-                        y: newBookmark.height + 12
-                        width: parent.width
-                        leftPadding: 8
-                        text: "No bookmarks yet. Name the page above to add one."
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 12
-                        color: Theme.textFaint
-                    }
-                    ListView {
-                        id: bookmarksView
-                        y: newBookmark.height + 10
-                        width: parent.width
-                        height: parent.height - y
-                        clip: true
-                        spacing: 2
-                        model: view.bookmarkList
-                        boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar {}
-
-                        delegate: Item {
-                            id: mark
-                            required property var modelData
-                            readonly property bool here: modelData.page === view.currentPage
-                            property bool editing: false
-                            width: ListView.view.width - 8
-                            height: 36
-
-                            function startEdit() {
-                                renameField.text = modelData.title
-                                editing = true
-                                renameField.forceActiveFocus()
-                                renameField.selectAll()
-                            }
-                            function saveEdit() {
-                                if (renameField.text.trim() !== "" && renameField.text.trim() !== modelData.title)
-                                    view.session.renameBookmark(modelData.id, renameField.text)
-                                editing = false
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 9
-                                color: markHover.hovered ? Qt.alpha(Theme.text, 0.07)
-                                     : mark.here ? Qt.alpha(Theme.text, 0.04) : "transparent"
-                            }
-                            IconImage {
-                                x: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: mark.here ? Theme.iconBookmarkFilled : Theme.iconBookmark
-                                sourceSize: Qt.size(14, 14)
-                                color: mark.here ? Theme.accentHover : Theme.textMuted
-                            }
-                            ContentText {
-                                visible: !mark.editing
-                                x: 30
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - x - markPage.width - 20
-                                content: mark.modelData.title
-                                elide: Text.ElideRight
-                                font.pixelSize: 13
-                                font.weight: mark.here ? Font.DemiBold : Font.Normal
-                                color: Theme.text
-                            }
-                            AppTextField {
-                                id: renameField
-                                visible: mark.editing
-                                x: 26
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - x - markPage.width - 16
-                                implicitHeight: 30
-                                font.pixelSize: 13
-                                onAccepted: mark.saveEdit()
-                                onActiveFocusChanged: if (!activeFocus && mark.editing) mark.saveEdit()
-                                Keys.onEscapePressed: (event) => {
-                                    mark.editing = false
-                                    newBookmark.forceActiveFocus()
-                                    event.accepted = true
-                                }
-                            }
-                            CapsLabel {
-                                id: markPage
-                                anchors.right: parent.right
-                                anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                content: "p. " + mark.modelData.page
-                                color: Theme.textFaint
-                            }
-                            HoverHandler { id: markHover; cursorShape: Qt.PointingHandCursor }
-                            ClickHandler {
-                                enabled: !mark.editing
-                                onTapped: view.goToPage(mark.modelData.page)
-                            }
-                            ClickHandler {
-                                enabled: !mark.editing
-                                acceptedButtons: Qt.RightButton
-                                onTapped: (eventPoint) => {
-                                    bookmarkMenu.mark = mark
-                                    bookmarkMenu.popup(mark, eventPoint.position.x, eventPoint.position.y)
-                                }
-                            }
-                        }
-                    }
-                    CrudMenu {
-                        id: bookmarkMenu
-                        property Item mark: null
-                        onEditTriggered: if (mark) mark.startEdit()
-                        onDeleteTriggered: if (mark) view.session.deleteBookmark(mark.modelData.id)
-                    }
-                }
+                count: view.bookmarkList.length
+                panel: BookmarksPopup { view: page }
             }
-
-            // The abbreviations of this document (its green highlights): a list floating above
-            // the button; a click on one goes to its page.
-            IconButton {
-                id: abbreviationsButton
+            DocumentTool {
                 visible: view.hasDocument
-                height: 34
-                compact: true
+                label: "Abbreviations"
                 iconSource: Theme.iconAbbreviations
-                textColor: abbreviationsButton.hovered || abbreviationsPopup.visible ? Theme.text : Theme.textMuted
-                onClicked: abbreviationsPopup.visible ? abbreviationsPopup.close() : abbreviationsPopup.open()
-
-                PillLabel {                          // how many there are
-                    visible: view.abbreviations.length > 0
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.rightMargin: -6
-                    anchors.topMargin: -2
-                    height: 16
-                    width: Math.max(16, implicitWidth - 6)
-                    text: view.abbreviations.length
-                    tint: Theme.highlightColor("green")
-                    textColor: Theme.text
-                }
-                AppToolTip {
-                    text: "Abbreviations"
-                    shown: abbreviationsButton.hovered && !abbreviationsPopup.visible
-                }
-                Popup {
-                    id: abbreviationsPopup
-                    x: 0
-                    y: -height - 8
-                    width: Math.min(Math.max(view.sideWidth, 280), 360)
-                    height: Math.min(abbreviationsColumn.contentHeight + topPadding + bottomPadding, 340)
-                    padding: 6
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-                    background: Surface { elevation: 2; radius: 14 }
-                    enter: Transition {
-                        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 110 }
-                        NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: 140; easing.type: Easing.OutCubic }
-                    }
-                    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
-
-                    ListView {
-                        id: abbreviationsColumn
-                        anchors.fill: parent
-                        clip: true
-                        spacing: 2
-                        model: view.abbreviations
-                        boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar {}
-
-                        delegate: Item {
-                            id: abbr
-                            required property var modelData
-                            width: ListView.view.width - 8
-                            height: Math.max(36, abbrText.implicitHeight + 16)
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 9
-                                color: abbrHover.hovered ? Qt.alpha(Theme.text, 0.07) : "transparent"
-                            }
-                            Rectangle {
-                                x: 8
-                                y: 8
-                                width: 3
-                                height: parent.height - 16
-                                radius: 1.5
-                                color: Theme.highlightColor("green")
-                            }
-                            ContentText {
-                                id: abbrText
-                                x: 20
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - x - abbrPage.width - 20
-                                content: abbr.modelData.text.replace(/\s+/g, " ").trim()
-                                wrapMode: Text.Wrap
-                                maximumLineCount: 3
-                                elide: Text.ElideRight
-                                font.pixelSize: 13
-                                color: Theme.text
-                            }
-                            CapsLabel {
-                                id: abbrPage
-                                anchors.right: parent.right
-                                anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                content: "p. " + abbr.modelData.page
-                                color: Theme.textFaint
-                            }
-                            HoverHandler { id: abbrHover; cursorShape: Qt.PointingHandCursor }
-                            ClickHandler { onTapped: view.goToPage(abbr.modelData.page) }
-                        }
-                    }
-                }
+                count: view.abbreviations.length
+                countTint: Theme.highlightColor("green")
+                panel: AbbreviationsPopup { view: page }
             }
-
-            // Export what was written about this PDF: a plain icon.
-            IconButton {
-                id: exportButton
-                height: 34
-                compact: true
+            // Export what was written about this PDF.
+            DocumentTool {
+                label: "Export"
                 iconSource: Theme.iconExport
-                textColor: exportButton.hovered || exportMenu.visible ? Theme.text : Theme.textMuted
-                onClicked: exportMenu.visible ? exportMenu.close() : exportMenu.open()
-
-                AppToolTip {
-                    text: "Export"
-                    shown: exportButton.hovered && !exportMenu.visible
-                }
-                // opens upwards: the buttons sit at the bottom of the column
-                AppMenu {
-                    id: exportMenu
-                    x: 0
-                    y: -height - 8
+                panel: AppMenu {
                     AppMenuItem {
                         text: "Unified page view"
                         iconSource: Theme.iconGrid
                         onTriggered: view.unifiedRequested()
                     }
                     AppMenuItem {
-                        visible: view.isPresentation
-                        height: visible ? implicitHeight : 0
+                        shown: view.isPresentation
                         text: "Presentation info..."
                         iconSource: Theme.iconInfo
-                        onTriggered: presentationInfo.show(view.resourceId)
+                        onTriggered: presentationInfo.get().show(view.resourceId)
                     }
                     AppMenuItem {
                         text: "To Markdown"
@@ -1229,244 +888,12 @@ Item {
         }
     }
     // ------------------------------------------------------- page and view controls
-    // Floats over the top of the PDF: out of sight until the pointer comes near the top edge (a
-    // document without pages to show, the notes tab of a web link, keeps it in view: that is where
-    // the page is typed).
-    Item {
-        id: viewBar
+    PdfViewBar {
+        view: page
         z: 8
         width: view.centerWidth
-        height: 76
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-
-        readonly property bool shown: !view.hasDocument || zoneHover.hovered || barHover.hovered
-                                      || pageField.activeFocus
-        HoverHandler { id: zoneHover }
-
-        Item {
-            id: barPanel
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: viewBar.shown ? 12 : -4
-            width: barRow.implicitWidth + 24
-            height: barRow.implicitHeight + 16
-            opacity: viewBar.shown ? 1 : 0
-            visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: Theme.listEnterDuration; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: Theme.listEnterDuration; easing.type: Easing.OutCubic } }
-
-            GlassPanel {                                   // no backdrop: a solid face
-                anchors.fill: parent
-                radius: height / 2
-            }
-            HoverHandler { id: barHover }
-
-            Row {
-                id: barRow
-                anchors.centerIn: parent
-                spacing: 14
-                Row {
-                    height: 34
-                    spacing: 8
-                    CapsLabel {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Page"
-                    }
-                    AppTextField {
-                        id: pageField
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 46
-                        implicitHeight: 28
-                        font.pixelSize: 12
-                        font.bold: true
-                        horizontalAlignment: TextInput.AlignHCenter
-                        leftPadding: 4
-                        rightPadding: 4
-                        validator: IntValidator { bottom: 1; top: view.maxPage }
-                        inputMethodHints: Qt.ImhDigitsOnly
-                        text: view.currentPage
-                        onAccepted: {
-                            view.goToPage(parseInt(text))
-                            focus = false
-                        }
-                        onActiveFocusChanged: {
-                            if (!activeFocus) text = view.currentPage
-                            else selectAll()
-                        }
-                        Connections {
-                            target: view
-                            function onCurrentPageChanged() {
-                                if (!pageField.activeFocus) pageField.text = view.currentPage
-                            }
-                        }
-                        // Wheel down = next page, wheel up = previous page.
-                        WheelHandler {
-                            onWheel: (event) => view.goToPage(view.currentPage + (event.angleDelta.y < 0 ? 1 : -1))
-                        }
-                    }
-                    CapsLabel {
-                        visible: view.hasDocument
-                        anchors.verticalCenter: parent.verticalCenter
-                        content: "of " + view.pageCount
-                    }
-                }
-
-                Rectangle {                                // a thin divider between the groups
-                    visible: view.hasDocument
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 20
-                    color: Theme.hairlineStrong
-                }
-                // zoom level (click it: back to 100%) and wide mode
-                Item {
-                    visible: view.hasDocument && !view.textLayout
-                    width: zoomTools.width + 8
-                    height: 34
-                    Well { anchors.fill: parent; radius: height / 2 }
-                    Row {
-                        id: zoomTools
-                        anchors.centerIn: parent
-                        spacing: 2
-                        AppButton {
-                            compact: true
-                            implicitHeight: 26
-                            text: Math.round(view.zoom * 100) + "%"
-                            font.pixelSize: 12
-                            textColor: Theme.textMuted
-                            onClicked: view.zoomBy(1 / view.zoom, pages.width / 2, pages.height / 2)
-                        }
-                        IconButton {
-                            visible: !view.reading                  // (reading mode has its own width)
-                            compact: true
-                            implicitHeight: 26
-                            iconSource: view.wide ? Theme.iconShrink : Theme.iconExpand
-                            active: view.wide
-                            onClicked: view.wide = !view.wide
-                        }
-                    }
-                }
-
-                Rectangle {                                // a thin divider between the groups
-                    visible: view.hasDocument && !view.textLayout
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 20
-                    color: Theme.hairlineStrong
-                }
-                // dark mode
-                Item {
-                    visible: view.hasDocument && !view.textLayout
-                    width: 34
-                    height: 34
-                    Well { anchors.fill: parent; radius: height / 2 }
-                    IconButton {
-                        anchors.centerIn: parent
-                        compact: true
-                        implicitHeight: 26
-                        implicitWidth: 26
-                        iconSource: Theme.iconMoon
-                        active: view.dark
-                        onClicked: view.dark = !view.dark
-                    }
-                }
-
-                Rectangle {                                // a thin divider between the groups
-                    visible: view.hasDocument
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 20
-                    color: Theme.hairlineStrong
-                }
-                // reading mode (R): full screen, only the document
-                Item {
-                    visible: view.hasDocument
-                    width: 34
-                    height: 34
-                    Well { anchors.fill: parent; radius: height / 2 }
-                    IconButton {
-                        id: readingButton
-                        anchors.centerIn: parent
-                        compact: true
-                        implicitHeight: 26
-                        implicitWidth: 26
-                        iconSource: Theme.iconReading
-                        active: view.reading
-                        onClicked: view.setReading(!view.reading)
-                        AppToolTip {
-                            text: view.reading ? "Leave reading mode (Esc)" : "Reading mode (R)"
-                            shown: readingButton.hovered
-                        }
-                    }
-                }
-                // what reading mode can do
-                Item {
-                    visible: view.reading
-                    width: readingTools.width + 8
-                    height: 34
-                    Well { anchors.fill: parent; radius: height / 2 }
-                    Row {
-                        id: readingTools
-                        anchors.centerIn: parent
-                        spacing: 2
-                        AppButton {
-                            id: layoutButton
-                            compact: true
-                            implicitHeight: 26
-                            text: view.readingText ? "Pages" : "Text"
-                            font.pixelSize: 12
-                            onClicked: view.setReadingText(!view.readingText)
-                            AppToolTip {
-                                text: view.readingText ? "Show the pages (T)" : "Only the text, reflowed (T)"
-                                shown: layoutButton.hovered
-                            }
-                        }
-                        AppButton {
-                            id: hazeButton
-                            compact: true
-                            implicitHeight: 26
-                            text: "Focus"
-                            font.pixelSize: 12
-                            active: view.readingHaze
-                            onClicked: view.readingHaze = !view.readingHaze
-                            AppToolTip {
-                                text: "Haze what is below the pointer (F)"
-                                shown: hazeButton.hovered
-                            }
-                        }
-                        AppButton {
-                            id: smallerButton
-                            visible: view.textLayout
-                            compact: true
-                            implicitHeight: 26
-                            text: "A−"
-                            font.pixelSize: 12
-                            onClicked: view.setReadingSize(view.readingSize - 2)
-                            AppToolTip { text: "Smaller text (Ctrl + wheel)"; shown: smallerButton.hovered }
-                        }
-                        AppButton {
-                            id: biggerButton
-                            visible: view.textLayout
-                            compact: true
-                            implicitHeight: 26
-                            text: "A+"
-                            font.pixelSize: 12
-                            onClicked: view.setReadingSize(view.readingSize + 2)
-                            AppToolTip { text: "Bigger text (Ctrl + wheel)"; shown: biggerButton.hovered }
-                        }
-                        AppButton {
-                            id: toneButton
-                            compact: true
-                            implicitHeight: 26
-                            text: view.readingTone.charAt(0).toUpperCase() + view.readingTone.slice(1)
-                            font.pixelSize: 12
-                            onClicked: view.cycleTone()
-                            AppToolTip { text: "Dark, sepia or light"; shown: toneButton.hovered }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     // ----------------------------------------------------------------- centre column
@@ -1526,51 +953,16 @@ Item {
         ScrollBar.vertical: AppScrollBar { z: 6 }
         ScrollBar.horizontal: AppScrollBar { z: 6 }      // only appears when zoomed in
 
-        // After the last page: you've reached the end, so offer to mark the document as finished.
         footer: Item {
             width: pages.contentWidth
             height: 150
 
-            Column {
+            EndOfDocument {
                 x: Math.min(pages.contentWidth, pages.width) / 2 - width / 2
                 y: 8
-                width: Math.min(pages.width - 2 * view.pageMargin, 320)
-                spacing: 10
-
-                CapsLabel {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "End of document"
-                    color: Theme.textFaint
-                }
-                AppButton {
-                    visible: view.status !== "finished"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Mark as finished"
-                    filled: true
-                    onClicked: view.controller.setResourceStatus(view.resourceId, "finished")
-                }
-                Row {
-                    visible: view.status === "finished"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 8
-                    StatusDot {
-                        anchors.verticalCenter: parent.verticalCenter
-                        status: "finished"
-                        size: 14
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "Marked as finished"
-                        font.pixelSize: 13
-                        color: Theme.textMuted
-                    }
-                    AppButton {
-                        anchors.verticalCenter: parent.verticalCenter
-                        compact: true
-                        text: "Undo"
-                        onClicked: view.controller.setResourceStatus(view.resourceId, "in_progress")
-                    }
-                }
+                controller: view.controller
+                resourceId: view.resourceId
+                status: view.status
             }
         }
 
@@ -1616,6 +1008,7 @@ Item {
                     anchors.fill: parent
                     z: 1
                     document: doc
+                    source: doc.source              // (the same, or it warns that they differ)
                     currentFrame: pageItem.index
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
@@ -1952,37 +1345,11 @@ Item {
                                             point.position.x, point.position.y)
         }
 
-        // The plain wheel scrolls the pages: Qt's default distance (~68 px per notch with the
-        // usual 3 lines per notch) times the PDF scroll speed from the settings, eased instead
-        // of jumping. Touchpads already send smooth pixel deltas, which are applied directly.
-        WheelHandler {
+        SmoothWheel {
             enabled: !(view.noteBoxOpen && noteBox.hovered)
             acceptedModifiers: Qt.NoModifier
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: (event) => {
-                const speed = view.controller.pdfScrollSpeed
-                const minY = pages.originY
-                const maxY = Math.max(minY, pages.originY + pages.contentHeight - pages.height)
-                pages.cancelFlick()
-                if (event.pixelDelta.y !== 0) {
-                    wheelAnim.stop()
-                    pages.contentY = Math.max(minY, Math.min(maxY,
-                        pages.contentY - event.pixelDelta.y * speed))
-                    return
-                }
-                const dy = event.angleDelta.y / 120 * Qt.styleHints.wheelScrollLines * (68 / 3) * speed
-                const from = wheelAnim.running ? wheelAnim.to : pages.contentY
-                wheelAnim.stop()
-                wheelAnim.to = Math.max(minY, Math.min(maxY, from - dy))
-                wheelAnim.start()
-            }
-        }
-        NumberAnimation {
-            id: wheelAnim
-            target: pages
-            property: "contentY"
-            duration: 160
-            easing.type: Easing.OutCubic
+            list: pages
+            speed: view.controller.pdfScrollSpeed
         }
 
         // Middle button held = autoscrolling. WithinBounds keeps `pressed` true while the pointer
@@ -2021,92 +1388,13 @@ Item {
     }
 
     // ----------------------------------------------- centre column of a resource without pages
-    // A web link or a Word file has nothing to scroll here, so the middle shows what it is, a button
-    // to open it, and the pages that have notes (click one to see them).
-    Item {
-        id: notesOnly
-        visible: !view.hasDocument
+    Loader {
+        active: !view.hasDocument
         width: view.centerWidth
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-
-        readonly property bool isLink: /^[A-Za-z][A-Za-z0-9+.\-]+:\S+$/.test(view.uri)
-
-        Surface {
-            anchors.fill: notesOnlyColumn
-            anchors.margins: -28
-            radius: 22
-        }
-        ColumnLayout {
-            id: notesOnlyColumn
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 96, 520)
-            spacing: 14
-
-            ContentText {
-                content: view.title
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                maximumLineCount: 3
-                elide: Text.ElideRight
-                font.family: Theme.serifFont
-                font.pixelSize: 26
-                color: Theme.text
-            }
-            CapsLabel {
-                content: view.uri
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideMiddle
-                font.capitalization: Font.MixedCase
-                font.letterSpacing: 0.4
-                color: Theme.textFaint
-            }
-            AppButton {
-                text: notesOnly.isLink ? "Open link" : "Open file"
-                filled: true
-                Layout.alignment: Qt.AlignHCenter
-                onClicked: view.controller.openResource(view.uri)
-            }
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                implicitHeight: 1
-                color: Theme.hairline
-            }
-            ContentText {
-                content: "This resource has no pages to scroll. Type a page number below to see the "
-                      + "notes of that page; a new note asks for its page."
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                font.pixelSize: 13
-                color: Theme.textMuted
-            }
-            CapsLabel {
-                visible: noted.count > 0
-                text: "Pages with notes"
-                Layout.topMargin: 4
-                Layout.alignment: Qt.AlignHCenter
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-                Repeater {
-                    id: noted
-                    model: view.session ? view.session.notedPages : []
-                    delegate: AppButton {
-                        required property var modelData
-                        compact: true
-                        text: "p. " + modelData.page + "  (" + modelData.count + ")"
-                        active: modelData.page === view.currentPage
-                        onClicked: view.goToPage(modelData.page)
-                    }
-                }
-            }
-        }
+        sourceComponent: PagelessDocument { view: page }
     }
 
     Text {
@@ -2159,110 +1447,13 @@ Item {
         }
 
         // The speaker notes and comments of the slide (presentations only).
-        ColumnLayout {
-            visible: view.isPresentation
+        Loader {
+            active: view.isPresentation
+            visible: active
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: 1
-            spacing: 10
-
-            SectionTitle {
-                Layout.fillWidth: true
-                Layout.leftMargin: 14
-                text: "Slide notes"
-                size: 22
-            }
-            Flickable {
-                id: slideFlick
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.leftMargin: 14
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                contentHeight: slideColumn.height
-                ScrollBar.vertical: AppScrollBar {}
-
-                // a new slide / page starts at the top of its notes
-                Connections {
-                    target: view
-                    function onCurrentPageChanged() { slideFlick.contentY = 0 }
-                    function onSlideInfoChanged() { slideFlick.contentY = 0 }
-                }
-
-                CapsLabel {
-                    visible: view.slideInfo === null
-                    width: slideFlick.width - 10
-                    topPadding: 6
-                    wrapMode: Text.Wrap
-                    text: "No speaker notes or comments on this slide"
-                    color: Theme.textFaint
-                }
-                Column {
-                    id: slideColumn
-                    width: slideFlick.width - 10
-                    spacing: 6
-
-                    // the speaker notes, on a card like the notes above
-                    Item {
-                        visible: view.slideInfo !== null && view.slideInfo.notes !== ""
-                        width: parent.width
-                        height: speakerNotes.implicitHeight + 20
-                        QuietCard { anchors.fill: parent }
-                        ReferenceText {
-                            id: speakerNotes
-                            x: 12
-                            y: 10
-                            width: parent.width - 24
-                            source: view.slideInfo ? view.slideInfo.notes : ""
-                            font.pixelSize: 13
-                            baseColor: Theme.text
-                        }
-                    }
-                    // the comments; a reply hangs off the comment before it, like an answer
-                    Repeater {
-                        model: view.slideInfo ? view.slideInfo.comments : []
-                        Item {
-                            id: comment
-                            required property var modelData
-                            width: slideColumn.width
-                            height: commentColumn.implicitHeight + (modelData.isReply ? 8 : 20)
-
-                            QuietCard {
-                                visible: !comment.modelData.isReply
-                                anchors.fill: parent
-                            }
-                            Rectangle {
-                                visible: comment.modelData.isReply
-                                x: 12
-                                y: 2
-                                width: 2
-                                height: parent.height - 4
-                                radius: 1
-                                color: Qt.alpha(Theme.info, 0.6)
-                            }
-                            Column {
-                                id: commentColumn
-                                x: comment.modelData.isReply ? 34 : 12
-                                y: comment.modelData.isReply ? 4 : 10
-                                width: parent.width - x - 12
-                                spacing: 4
-                                CapsLabel {
-                                    width: parent.width
-                                    content: comment.modelData.author !== "" ? comment.modelData.author : "Comment"
-                                    elide: Text.ElideRight
-                                    color: Theme.info
-                                }
-                                ReferenceText {
-                                    width: parent.width
-                                    source: comment.modelData.text
-                                    font.pixelSize: 13
-                                    baseColor: Theme.text
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            sourceComponent: SlideNotes { slide: view.slideInfo; page: view.currentPage }
         }
     }
 
@@ -2289,32 +1480,31 @@ Item {
         footer: Item {
             width: reader.width
             height: 180
-            Column {
+            EndOfDocument {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 24
-                spacing: 12
-                CapsLabel {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "End of document"
-                    color: view.tone.faint
-                }
-                AppButton {
-                    visible: view.status !== "finished"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Mark as finished"
-                    filled: true
-                    onClicked: view.controller.setResourceStatus(view.resourceId, "finished")
-                }
+                controller: view.controller
+                resourceId: view.resourceId
+                status: view.status
+                faint: view.tone.faint
             }
         }
 
         delegate: Item {
             id: sheet
             required property int index
-            readonly property var paragraphs: view.paragraphsOf(doc.getAllText(index).text)
+            readonly property var paragraphs: view.paragraphsOf(wholePage.text)
 
             width: reader.width
             height: column.height + 72
+
+            // (doc.getAllText(index) would do, but QML can't read what it returns)
+            PdfSelection {
+                id: wholePage
+                document: doc
+                page: sheet.index
+                Component.onCompleted: selectAll()
+            }
 
             Column {
                 id: column
@@ -2364,71 +1554,19 @@ Item {
         enabled: view.reading
         onPointChanged: haze.pointerY = point.position.y
     }
-    Item {
+    Loader {
         id: haze
-        visible: view.reading && view.readingHaze && view.hasDocument && view.activeSelection === null
+        property real pointerY: view.height * 0.35
+        active: view.reading
+        visible: view.readingHaze && view.hasDocument && view.activeSelection === null
                  && !view.searchOpen             // (it would lie over what was found)
         z: 7
         anchors.fill: parent
-        property real pointerY: view.height * 0.35
-        Behavior on pointerY { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-
-        // about one and a bit lines below the pointer the glass starts, and frosts in over `feather`
-        readonly property real lineHeight: view.textLayout ? view.readingSize * 1.5 : 28 * view.zoom
-        readonly property real clearUntil: pointerY + lineHeight * 1.25
-        readonly property real featherHeight: Math.max(36, lineHeight * 1.5)
-
-        // A frosted pane over the lower part of the document: a blurred copy of what is under it,
-        // fading in from nothing at the top, plus a light wash of the desk colour.
-        Item {
-            id: glass
-            y: haze.clearUntil
-            width: parent.width
-            height: Math.max(0, parent.height - y)
-
-            ShaderEffectSource {
-                id: snapshot
-                sourceItem: view.scroller
-                visible: false
-                sourceRect: {
-                    haze.clearUntil                      // follow the glass and the scrolling
-                    view.scroller.contentY
-                    view.scroller.contentX
-                    const p = glass.mapToItem(view.scroller, 0, 0)
-                    return Qt.rect(p.x, p.y, glass.width, glass.height)
-                }
-            }
-            Item {                                       // how much of the blur shows: none -> all
-                id: fade
-                anchors.fill: parent
-                visible: false
-                layer.enabled: true
-                Rectangle {
-                    anchors.fill: parent
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: "#00000000" }
-                        GradientStop { position: Math.min(1, haze.featherHeight / Math.max(1, fade.height)); color: "black" }
-                        GradientStop { position: 1; color: "black" }
-                    }
-                }
-            }
-            MultiEffect {
-                anchors.fill: parent
-                source: snapshot
-                blurEnabled: true
-                blur: 1
-                blurMax: 64
-                maskEnabled: true
-                maskSource: fade
-            }
-            Rectangle {                                  // the frost
-                anchors.fill: parent
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.alpha(view.tone.desk, 0) }
-                    GradientStop { position: Math.min(1, haze.featherHeight / Math.max(1, glass.height)); color: Qt.alpha(view.tone.desk, 0.5) }
-                    GradientStop { position: 1; color: Qt.alpha(view.tone.desk, 0.5) }
-                }
-            }
+        sourceComponent: ReadingHaze {
+            over: view.scroller
+            desk: view.tone.desk
+            pointerY: haze.pointerY
+            lineHeight: view.textLayout ? view.readingSize * 1.5 : 28 * view.zoom
         }
     }
     Rectangle {                                  // how far through the document (reading mode)

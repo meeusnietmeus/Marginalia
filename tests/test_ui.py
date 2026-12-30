@@ -194,7 +194,6 @@ class TodoControllerTest(unittest.TestCase):
         self.assertEqual(names(), ["apple", "Banana", "Cherry"])
         self.ctl.setResourceQuery(" AN ")
         self.assertEqual(names(), ["Banana"])
-        self.assertTrue(self.ctl.resourceFilterActive)
         self.assertEqual(self.ctl.resourceTotal, 3)
         self.ctl.setResourceQuery("")
         fruit = self.ctl.tags.rows[0].id
@@ -203,7 +202,6 @@ class TodoControllerTest(unittest.TestCase):
         self.assertEqual((names(), self.ctl.resourceTagFilter), (["Banana"], [fruit]))
         self.ctl.toggleResourceTag(fruit)  # unselect
         self.assertEqual(len(names()), 3)
-        self.assertFalse(self.ctl.resourceFilterActive)
         self.ctl.toggleResourceTag(fruit)
         self.ctl.deleteTag(fruit)  # a deleted tag no longer filters
         self.assertEqual(len(names()), 3)

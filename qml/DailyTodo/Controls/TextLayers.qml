@@ -25,6 +25,10 @@ QtObject {
     readonly property var markup: /[$*`{\[\ue000]|^\s*(?:-|#{1,6}) /m
     function plain(source) { return engine === null || !markup.test(source) }
 
+    // ... and in a text whose links can be clicked, where a bare web address is something too?
+    readonly property var address: /https?:\/\/|www\./i
+    function plainWithLinks(source) { return plain(source) && (engine === null || !address.test(source)) }
+
     function pieces(source) {
         // (names of what is mentioned can change)
         return engine.segments(source, source.indexOf("{") >= 0 ? engine.referencesRevision : 0)
@@ -71,7 +75,7 @@ QtObject {
             else if (p.type === "link") s = link("link:" + p.url, Theme.accent, s)
             else if (p.type === "resource") s = link("resource:" + p.id, look.color, s)
             else if (p.type === "tag") s = link("tag:" + p.id, look.color, chip(p, s, ""))
-            else if (p.type === "code") s = chip(p, s, "font-family:Consolas,monospace;")
+            else if (p.type === "code") s = chip(p, s, "font-family:Consolas;")
             if (p.heading > 0 && look.simple === false)
                 s = "<span style=\"font-size:" + Math.round(look.pixelSize * [1.35, 1.2, 1.08][Math.min(p.heading, 3) - 1]) + "px;\">" + s + "</span>"
             // **bold** and *italic* wrap whatever the piece became (also a link or a chip)

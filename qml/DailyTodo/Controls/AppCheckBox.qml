@@ -50,20 +50,22 @@ CheckBox {
                         : control.hovered ? Theme.textMuted : Theme.hairlineStrong
             border.width: control.inProgress ? 1.5 : 1
             // in progress: the left half filled
-            Item {
-                visible: control.inProgress
+            Loader {
+                active: control.inProgress
                 x: 3
                 y: 3
                 width: (parent.width - 6) / 2
                 height: parent.height - 6
                 clip: true
-                Rectangle {
-                    width: parent.height
-                    height: parent.height
-                    radius: width / 2
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: Qt.lighter(Theme.inProgress, 1.1) }
-                        GradientStop { position: 1; color: Qt.darker(Theme.inProgress, 1.2) }
+                sourceComponent: Item {
+                    Rectangle {
+                        width: parent.height
+                        height: parent.height
+                        radius: width / 2
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: Qt.lighter(Theme.inProgress, 1.1) }
+                            GradientStop { position: 1; color: Qt.darker(Theme.inProgress, 1.2) }
+                        }
                     }
                 }
             }
@@ -79,48 +81,51 @@ CheckBox {
         }
 
         // checked: the bead
-        RectangularShadow {
-            visible: control.checked
-            anchors.fill: bead
-            radius: width / 2
-            offset.y: 1
-            blur: 4
-            color: Qt.alpha(Theme.ringDone, 0.45)
-        }
-        Rectangle {
-            id: bead
-            visible: control.checked
+        Loader {
+            active: control.checked
             anchors.fill: parent
-            radius: width / 2
-            gradient: Gradient {
-                GradientStop { position: 0; color: Qt.lighter(Theme.ringDone, 1.18) }
-                GradientStop { position: 1; color: Theme.accentBottom }
-            }
-            border.color: Qt.darker(Theme.accentBottom, 1.2)
-            Rectangle {                         // the glint
-                x: parent.width * 0.28
-                y: 2
-                width: parent.width * 0.44
-                height: 2
-                radius: 1
-                color: Qt.rgba(1, 1, 1, 0.35)
-            }
-            // A Shape rather than a Canvas: every todo row has a checkbox, and a Canvas brings its
-            // own JS painting context and offscreen image per instance.
-            Shape {
-                id: tick
-                anchors.fill: parent
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    strokeColor: Theme.window
-                    strokeWidth: 1.9
-                    fillColor: "transparent"
-                    capStyle: ShapePath.RoundCap
-                    joinStyle: ShapePath.RoundJoin
-                    startX: tick.width * 0.29
-                    startY: tick.height * 0.53
-                    PathLine { x: tick.width * 0.44; y: tick.height * 0.68 }
-                    PathLine { x: tick.width * 0.72; y: tick.height * 0.37 }
+            sourceComponent: Item {
+                RectangularShadow {
+                    anchors.fill: parent
+                    radius: width / 2
+                    offset.y: 1
+                    blur: 4
+                    color: Qt.alpha(Theme.ringDone, 0.45)
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Qt.lighter(Theme.ringDone, 1.18) }
+                        GradientStop { position: 1; color: Theme.accentBottom }
+                    }
+                    border.color: Qt.darker(Theme.accentBottom, 1.2)
+                }
+                Rectangle {                         // the glint
+                    x: parent.width * 0.28
+                    y: 2
+                    width: parent.width * 0.44
+                    height: 2
+                    radius: 1
+                    color: Qt.rgba(1, 1, 1, 0.35)
+                }
+                // A Shape rather than a Canvas: a Canvas brings its own JS painting context and
+                // offscreen image per instance.
+                Shape {
+                    id: tick
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: Theme.window
+                        strokeWidth: 1.9
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        joinStyle: ShapePath.RoundJoin
+                        startX: tick.width * 0.29
+                        startY: tick.height * 0.53
+                        PathLine { x: tick.width * 0.44; y: tick.height * 0.68 }
+                        PathLine { x: tick.width * 0.72; y: tick.height * 0.37 }
+                    }
                 }
             }
         }

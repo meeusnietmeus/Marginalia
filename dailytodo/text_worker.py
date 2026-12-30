@@ -11,16 +11,14 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-import subprocess
 import sys
 import threading
 from pathlib import Path
 from typing import Callable, Iterable, Iterator
 
 from .core.flowchart import FlowchartError, parse_flowchart
+from .helper_process import HelperProcess
 from .storage.text_index import TextIndex
-
-PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
 def _stamp(path: str) -> tuple[float, int] | None:
@@ -42,7 +40,7 @@ class TextIndexer:
         self._wanted: list[str] | None = None
         self._forget: list[str] = []
         self._thread: threading.Thread | None = None
-        self._process: subprocess.Popen | None = None
+        self._process: HelperProcess | None = None
         self._stopping = False
 
     def sync(self, paths: Iterable[str]) -> None:
@@ -58,10 +56,7 @@ class TextIndexer:
             self._changed.notify()
         process = self._process
         if process is not None:
-            try:
-                process.stdin.close()
-            except OSError:
-                pass
+            process.hang_up()
 
     def _ask(self, wanted: list[str] | None, forget: list[str]) -> None:
         with self._changed:
@@ -103,21 +98,12 @@ class TextIndexer:
 
     def _read(self, paths: list[str]) -> None:
         self._progress(0, len(paths))
-        flags = 0
-        if sys.platform == "win32":  # no console window, and the app itself goes first
-            flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
         done = 0
         for _ in range(2):  # a file that brings the helper down: go on after it
-            self._process = subprocess.Popen(
-                [sys.executable, "-m", "dailytodo.text_worker", str(self._path)],
-                cwd=PROJECT_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, text=True, encoding="utf-8", creationflags=flags,
-            )
+            self._process = HelperProcess("dailytodo.text_worker", self._path)
             while done < len(paths) and not self._stopping:
                 try:
-                    self._process.stdin.write(json.dumps(paths[done]) + "\n")
-                    self._process.stdin.flush()
-                    answer = self._process.stdout.readline()
+                    answer = self._process.ask(paths[done])
                 except (OSError, ValueError):
                     answer = ""
                 done += 1
@@ -131,18 +117,8 @@ class TextIndexer:
 
     def _end(self) -> None:
         process, self._process = self._process, None
-        if process is None:
-            return
-        try:
-            process.stdin.close()  # the end of its input ends it
-        except OSError:
-            pass
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-        process.stdout.close()
+        if process is not None:
+            process.end(patience=10)
 
 
 # ------------------------------------------------------------------ the helper process

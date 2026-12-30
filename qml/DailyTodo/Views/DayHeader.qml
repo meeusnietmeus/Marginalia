@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Controls.impl    // IconImage (tinted icon)
 import QtQuick.Layouts
 import DailyTodo.Style
@@ -36,19 +35,22 @@ RowLayout {
         Layout.topMargin: 2
     }
     // Late at night "Today" is easy to mix up with "late yesterday": show a red clock.
-    IconImage {
-        visible: header.showLateNightWarning
-        source: Theme.iconClockAlert
-        sourceSize: Qt.size(15, 15)
+    Loader {
+        active: header.showLateNightWarning
+        visible: active
         Layout.preferredWidth: 15
         Layout.preferredHeight: 15
         Layout.leftMargin: 3
-        color: Theme.danger
+        sourceComponent: IconImage {
+            source: Theme.iconClockAlert
+            sourceSize: Qt.size(15, 15)
+            color: Theme.danger
 
-        HoverHandler { id: lateHover }
-        AppToolTip {
-            text: "It's getting late, you're starting to blend days!"
-            shown: lateHover.hovered
+            HoverHandler { id: lateHover }
+            AppToolTip {
+                text: "It's getting late, you're starting to blend days!"
+                shown: lateHover.hovered
+            }
         }
     }
     Item { Layout.fillWidth: true }

@@ -50,8 +50,6 @@ ApplicationWindow {
     property string currentView: "overview"   // "overview", "graph", "questions", or "tab" (an entry of `tabs`)
     property int currentTab: -1               // index into `tabs` while currentView === "tab"
 
-    property string settingsFolder: ""        // the workspace settings dialog's view of the setting
-
     // Open resource tabs, after the fixed pages (Overview, Resource graph, Open questions).
     // kind: "pdf" (a PDF, or with hasDocument false the notes tab of any other resource) | "video" |
     // "flowchart" | "unified" (every note and question of a PDF on one page; a second tab of the
@@ -276,12 +274,12 @@ ApplicationWindow {
         })
         currentTab: root.currentTab
         onWorkspaceSelected: (id) => root.controller.setWorkspace(id)
-        onCreateWorkspaceRequested: newWorkspace.open()
+        onCreateWorkspaceRequested: newWorkspace.get().open()
         onViewRequested: (kind) => root.currentView = kind    // "overview" | "graph" | "questions"
         onTabClicked: (index) => { root.currentView = "tab"; root.currentTab = index }
         onTabCloseClicked: (index) => root.closeTab(index)
-        onWorkspaceSettingsRequested: workspaceSettings.open()
-        onGlobalSettingsRequested: settings.open()
+        onWorkspaceSettingsRequested: workspaceSettings.get().open()
+        onGlobalSettingsRequested: settings.get().open()
 
         FocusClearTapHandler { hostWindow: root }
     }
@@ -379,40 +377,45 @@ ApplicationWindow {
         return Array.from(controller.resourceInfo(tab.resourceId).tagIds || [])
     }
 
+    // ---- dialogs: made when they are first opened (Lazy) ----
+
     // A capture about a page that is no resource yet: make it first (the link and its title filled
     // in), then carry on with the capture.
-    ResourceDialog {
+    Lazy {
         id: captureDialog
-        controller: root.controller
-        property string kind: "note"
-        property int seconds: 0
-        function ask(link, title, captureKind, captureSeconds) {
-            kind = captureKind
-            seconds = captureSeconds
-            documentTags = root.documentTags()
-            openWithLink(link, title)
-            // only here: which workspace it goes in, the open one unless another is picked
-            chooseWorkspace = true
-            workspaceId = root.controller.currentWorkspaceId
-        }
-        // it starts with the tags of the document you are in (they are of the open workspace)
-        property var documentTags: []
-        onWorkspaceIdChanged: if (workspaceId === root.controller.currentWorkspaceId) selectedTags = documentTags
-        property string created: ""          // the link of the resource just made from here
-        onCreateRequested: (uri, name, tagIds, moveFile) => {
-            // another workspace was picked: open it, and make the resource there
-            if (workspaceId >= 0 && workspaceId !== root.controller.currentWorkspaceId)
-                root.controller.setWorkspace(workspaceId)
-            if (root.controller.addResource(uri, name, tagIds, moveFile) !== "")
-                created = uri
-        }
-        // Carry on once the dialog has fully closed: closing hands the keyboard back to whatever
-        // had it before, which would take it from the note box again.
-        onClosed: {
-            if (created === "") return
-            const link = created
-            created = ""
-            root.controller.capture(kind, link, seconds)
+        sourceComponent: ResourceDialog {
+            id: capture
+            controller: root.controller
+            property string kind: "note"
+            property int seconds: 0
+            function ask(link, title, captureKind, captureSeconds) {
+                kind = captureKind
+                seconds = captureSeconds
+                documentTags = root.documentTags()
+                openWithLink(link, title)
+                // only here: which workspace it goes in, the open one unless another is picked
+                chooseWorkspace = true
+                workspaceId = root.controller.currentWorkspaceId
+            }
+            // it starts with the tags of the document you are in (they are of the open workspace)
+            property var documentTags: []
+            onWorkspaceIdChanged: if (workspaceId === root.controller.currentWorkspaceId) selectedTags = documentTags
+            property string created: ""          // the link of the resource just made from here
+            onCreateRequested: (uri, name, tagIds, moveFile) => {
+                // another workspace was picked: open it, and make the resource there
+                if (workspaceId >= 0 && workspaceId !== root.controller.currentWorkspaceId)
+                    root.controller.setWorkspace(workspaceId)
+                if (root.controller.addResource(uri, name, tagIds, moveFile) !== "")
+                    created = uri
+            }
+            // Carry on once the dialog has fully closed: closing hands the keyboard back to whatever
+            // had it before, which would take it from the note box again.
+            onClosed: {
+                if (created === "") return
+                const link = created
+                created = ""
+                root.controller.capture(kind, link, seconds)
+            }
         }
     }
 
@@ -432,46 +435,22 @@ ApplicationWindow {
         }
     }
 
-    NewWorkspaceDialog {
+    Lazy {
         id: newWorkspace
-        controller: root.controller
-        onCreateClicked: (name, folder) => root.controller.createWorkspace(name, folder)
-    }
-
-    WorkspaceSettingsDialog {
-        id: workspaceSettings
-        workspaceName: {
-            const w = root.controller.workspaces.find(w => w.id === root.controller.currentWorkspaceId)
-            return w ? w.name : ""
+        sourceComponent: NewWorkspaceDialog {
+            controller: root.controller
+            onCreateClicked: (name, folder) => root.controller.createWorkspace(name, folder)
         }
-        canDelete: root.controller.workspaces.length > 1
-        controller: root.controller
-        resourceFolder: root.settingsFolder
-        timelineSort: root.controller.timelineSort
-        backlogSort: root.controller.backlogSort
-        doneLast: root.controller.doneLast
-        onTimelineSortPicked: (mode) => root.controller.setTimelineSort(mode)
-        onBacklogSortPicked: (mode) => root.controller.setBacklogSort(mode)
-        onDoneLastToggled: (on) => root.controller.setDoneLast(on)
-        onOpenFolderRequested: root.controller.openResource(root.settingsFolder)
-        onAboutToShow: root.settingsFolder = root.controller.defaultResourceFolder()
-        onSaveClicked: (name) => root.controller.renameWorkspace(name)
-        onDeleteConfirmed: root.controller.deleteWorkspace()
+    }
+    Lazy {
+        id: workspaceSettings
+        sourceComponent: WorkspaceSettingsDialog { controller: root.controller }
+    }
+    Lazy {
+        id: settings
+        sourceComponent: SettingsDialog { controller: root.controller }
     }
 
-    SettingsDialog {
-        id: settings
-        showExport: root.controller.canBackup
-        pdfScrollSpeed: root.controller.pdfScrollSpeed
-        onPdfScrollSpeedPicked: (speed) => root.controller.setPdfScrollSpeed(speed)
-        backupOnClose: root.controller.backupOnClose
-        backupKeep: root.controller.backupKeep
-        onBackupOnCloseToggled: (on) => root.controller.setBackupOnClose(on)
-        onBackupKeepPicked: (keep) => root.controller.setBackupKeep(keep)
-        onExportClicked: root.controller.exportBackup()
-        holidayLook: root.controller.holidayLook
-        onHolidayLookToggled: (on) => root.controller.setHolidayLook(on)
-    }
     // ---- "Deleted ... Undo" toasts (bottom right, newest at the bottom) ----
     ListModel { id: undoToasts }
 
@@ -559,10 +538,9 @@ ApplicationWindow {
             if (graphPage.item) graphPage.item.showTag(tagId)
             else graphPage.tagToShow = tagId
         }
-        function onCaptureNeedsResource(link, title, kind, seconds) { captureDialog.ask(link, title, kind, seconds) }
+        function onCaptureNeedsResource(link, title, kind, seconds) { captureDialog.get().ask(link, title, kind, seconds) }
         // its notes went with it: the tab could only show errors now
         function onResourceRemoved(resourceId) { root.closeTabsOf(resourceId) }
-        function onWorkspaceFolderChanged() { root.settingsFolder = root.controller.defaultResourceFolder() }
         // its PDF is being replaced: a tab would keep the old file locked
         function onResourceTabsShouldClose(resourceId) { root.closeTabsOf(resourceId) }
         function onUndoOffered(token, message) {

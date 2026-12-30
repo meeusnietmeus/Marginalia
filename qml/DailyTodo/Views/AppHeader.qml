@@ -132,6 +132,19 @@ ToolBar {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
+            // the open tab is always in view, also when there are more tabs than fit
+            function showCurrent() {
+                if (header.currentView === "tab" && header.currentTab >= 0)
+                    positionViewAtIndex(header.currentTab, ListView.Contain)
+            }
+            onWidthChanged: Qt.callLater(showCurrent)
+            onContentWidthChanged: Qt.callLater(showCurrent)
+            Connections {
+                target: header
+                function onCurrentTabChanged() { Qt.callLater(tabStrip.showCurrent) }
+                function onCurrentViewChanged() { Qt.callLater(tabStrip.showCurrent) }
+            }
+
             delegate: Item {
                 id: tab
                 required property int index
@@ -195,7 +208,6 @@ ToolBar {
 
         IconButton {
             iconSource: Theme.iconSettings
-            fallbackText: "*"
             compact: true
             onClicked: settingsMenu.open()
 

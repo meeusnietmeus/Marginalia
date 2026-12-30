@@ -1,5 +1,4 @@
 import unittest
-from datetime import date
 
 from PySide6.QtGui import QGuiApplication
 

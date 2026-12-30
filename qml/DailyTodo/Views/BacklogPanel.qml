@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import DailyTodo.Style
 import DailyTodo.Controls
 
@@ -102,14 +101,6 @@ SideColumn {
                 inBacklog: true
                 todo: ({ id: item.todoId, text: item.text, done: item.done,
                          priority: item.priority, inProgress: item.inProgress })
-
-                onDoneToggled: (done) => backlog.controller.setDone(item.todoId, done)
-                onPriorityToggled: (on) => backlog.controller.setPriority(item.todoId, on)
-                onInProgressToggled: (on) => backlog.controller.setInProgress(item.todoId, on)
-                onEdited: (text) => backlog.controller.editTodo(item.todoId, text)
-                onCopyRequested: backlog.controller.copyText(backlog.controller.toEditText(item.text))
-                onDeleteRequested: backlog.controller.deleteTodo(item.todoId)
-                onMoveToDayRequested: (iso) => backlog.controller.moveToTimeline(item.todoId, iso)
                 onMenuOpenChanged: backlog.openMenus += menuOpen ? 1 : -1
                 onEditingChanged: backlog.editing += editing ? 1 : -1
             }
