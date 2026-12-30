@@ -128,7 +128,7 @@ Item {
         light: { desk: "#f3f0ea", text: "#201c18", faint: "#8a847a" }
     })
     readonly property var tone: tones[readingTone]
-    property int visibilityBeforeReading: Window.AutoVisibility
+    property int visibilityBeforeReading: Window.AutomaticVisibility
 
     function setReading(on) {
         if (on === reading || (on && !hasDocument)) return
@@ -998,7 +998,7 @@ Item {
                         spacing: 2
                         model: view.bookmarkList
                         boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar {}
+                        ScrollBar.vertical: AppScrollBar {}
 
                         delegate: Item {
                             id: mark
@@ -1141,7 +1141,7 @@ Item {
                         spacing: 2
                         model: view.abbreviations
                         boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar {}
+                        ScrollBar.vertical: AppScrollBar {}
 
                         delegate: Item {
                             id: abbr
@@ -2077,7 +2077,7 @@ Item {
                 color: Theme.hairline
             }
             ContentText {
-                content: "This resource has no pages to scroll. Type a page number below to see the "
+                content: "This resource has no pages to scroll. Type a page number above to see the "
                       + "notes of that page; a new note asks for its page."
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter

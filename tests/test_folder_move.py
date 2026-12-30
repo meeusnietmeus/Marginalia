@@ -96,6 +96,17 @@ class MoveTest(unittest.TestCase):
             "outside.txt": str(self.outside)})
         self.assertEqual(Path(self.ctl.defaultResourceFolder()), self.new)
 
+    def test_switching_workspace_meanwhile_moves_the_right_folder(self):
+        docs = self.ctl.currentWorkspaceId
+        self.ctl.retargetWorkspaceFolder(str(self.new))
+        other = self.tmp / "other"
+        self.ctl.createWorkspace("Other", str(other))  # (and opens it, before the files are moved)
+        QTest.qWait(900)
+        self.assertEqual(Path(self.ctl.defaultResourceFolder()), other)
+        self.ctl.setWorkspace(docs)
+        self.assertEqual(Path(self.ctl.defaultResourceFolder()), self.new)
+        self.assertEqual(self.uris()["a.txt"], str(self.new / "a.txt"))
+
     def test_a_clash_changes_nothing(self):
         self.new.mkdir()
         (self.new / "a.txt").write_text("already here")

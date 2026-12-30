@@ -20,7 +20,7 @@ Item {
     readonly property color kindColor: missing ? Theme.danger : Theme.resourceColor(kind)
     readonly property bool lit: hover.hovered || menuShown
 
-    readonly property var kindNames: ({ pdf: "PDF", web: "Web page", video: "Video", word: "Word",
+    readonly property var kindNames: ({ pdf: "PDF", web: "Web page", video: "Video", word: "Word", flowchart: "Flowchart",
                                         excel: "Excel", powerpoint: "Slides", link: "Link", file: "File" })
 
     signal clicked()
@@ -78,7 +78,7 @@ Item {
 
         ContentText {
             x: 12
-            y: 40
+            y: 36                                // (two lines leave some air under them)
             width: lifted.width - 24
             content: card.title
             wrapMode: Text.Wrap

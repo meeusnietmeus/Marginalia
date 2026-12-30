@@ -28,6 +28,10 @@ Item {
     Component.onCompleted: view.oq.refresh()
 
     function openAt(resourceId, pageNumber) { controller.openResourceAtPage(resourceId, pageNumber || 0) }
+    // "Open at page 12", "Open at 4:05" (pageLabel: "Page 12", "At 4:05"), or just "Open"
+    function openLabel(page, pageLabel) {
+        return page > 0 ? "Open at " + pageLabel.replace(/^At /, "").toLowerCase() : "Open"
+    }
     function sectionParts(section) {          // "<id>|<page label>|<kind>|<name>"
         const parts = section.split("|")
         return { id: parseInt(parts[0]), label: parts[1], kind: parts[2], name: parts.slice(3).join("|") }
@@ -257,7 +261,7 @@ Item {
                     text: main.single ? view.oq.selectedName : "All questions"
                 }
                 CapsLabel {
-                    content: view.oq.shownCount + (view.oq.shownCount === 1 ? " to answer" : " to answer")
+                    content: view.oq.shownCount + " to answer"
                           + (main.single ? "" : "  ·  most first")
                     color: Theme.textFaint
                 }
@@ -408,7 +412,7 @@ Item {
                             iconSource: Theme.iconInApp
                             textColor: Theme.textMuted
                             onClicked: view.openAt(card.resourceId, card.page)
-                            AppToolTip { text: card.page > 0 ? "Open at " + card.pageLabel.toLowerCase() : "Open"; shown: goButton.hovered }
+                            AppToolTip { text: view.openLabel(card.page, card.pageLabel); shown: goButton.hovered }
                         }
                         IconButton {
                             id: editButton
@@ -461,7 +465,7 @@ Item {
                         }
                     ]
                     AppMenuItem {
-                        text: card.page > 0 ? "Open at " + card.pageLabel.toLowerCase() : "Open"
+                        text: view.openLabel(card.page, card.pageLabel)
                         iconSource: Theme.iconInApp
                         onTriggered: view.openAt(card.resourceId, card.page)
                     }
@@ -609,7 +613,7 @@ Item {
                             }
                             AppButton {
                                 visible: view.oq.selectedCanOpen || !main.single
-                                text: slide.page > 0 ? "Open at " + slide.pageLabel.toLowerCase() : "Open"
+                                text: view.openLabel(slide.page, slide.pageLabel)
                                 onClicked: view.openAt(slide.resourceId, slide.page)
                             }
                             AppButton {

@@ -366,6 +366,7 @@ class TodoController(QObject):
         self._open_questions.select(-1)
         self._open_questions.refresh()
         self.workspaceChanged.emit()
+        self.todoOrderChanged.emit()  # every workspace has its own
 
     @Slot(str, str)
     def createWorkspace(self, name: str, folder: str = "") -> None:
@@ -869,9 +870,9 @@ class TodoController(QObject):
                 f"Couldn't export \"{name}\" with PowerPoint ({error}). Export it to PDF yourself "
                 "(File > Export > PDF) and add that PDF as a new resource."
             )
-        elif resource_id not in self._cards:  # deleted while it was being made
+        elif resource_id in self._removed_resources:  # deleted while it was being made
             Path(pdf).unlink(missing_ok=True)
-        else:
+        elif resource_id in self._cards:  # (not: another workspace is open by now)
             self._show_presentation(resource_id, name, pdf, page)
 
     def _show_presentation(self, resource_id: int, name: str, pdf: str, page: int) -> None:
@@ -1515,6 +1516,7 @@ class TodoController(QObject):
             self.notify.emit(preview["error"])
             return
         old, plan = self._folder_plan(new_folder)
+        workspace_id = self._workspace_id  # another one may be open by the time the files are moved
         try:
             Path(new_folder).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
@@ -1524,7 +1526,7 @@ class TodoController(QObject):
             if item.resource_id >= 0:
                 self.resourceTabsShouldClose.emit(item.resource_id)
         # Give the tabs a moment to let go of their files (the same wait as deleting a PDF).
-        QTimer.singleShot(400, lambda: self._move_folder(old, new_folder, plan, 10))
+        QTimer.singleShot(400, lambda: self._move_folder(workspace_id, old, new_folder, plan, 10))
 
     @staticmethod
     def _remove_if_empty(folder: Path) -> None:
@@ -1533,7 +1535,7 @@ class TodoController(QObject):
         except OSError:
             pass  # not empty (something else is in it), or already gone
 
-    def _move_folder(self, old: str, new_folder: str, plan, tries: int) -> None:
+    def _move_folder(self, workspace_id: WorkspaceId, old: str, new_folder: str, plan, tries: int) -> None:
         done: list[tuple[str, str]] = []
 
         def undo_moves() -> None:
@@ -1555,7 +1557,7 @@ class TodoController(QObject):
         except OSError as exc:
             undo_moves()
             if tries > 0 and isinstance(exc, PermissionError):  # still locked by a closing tab
-                QTimer.singleShot(300, lambda: self._move_folder(old, new_folder, plan, tries - 1))
+                QTimer.singleShot(300, lambda: self._move_folder(workspace_id, old, new_folder, plan, tries - 1))
                 return
             self.notify.emit(f"Couldn't move the files, nothing was changed: {exc.strerror or exc}")
             return
@@ -1568,9 +1570,7 @@ class TodoController(QObject):
             return
         if self._client is not None:
             try:
-                self._client.set_workspace_setting(
-                    self._workspace_id, self.RESOURCE_FOLDER_KEY, new_folder
-                )
+                self._client.set_workspace_setting(workspace_id, self.RESOURCE_FOLDER_KEY, new_folder)
             except ClientStateError as exc:
                 undo = {i.resource_id: i.source for i in plan.items if i.link}
                 try:

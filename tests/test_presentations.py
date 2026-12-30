@@ -273,6 +273,20 @@ class PresentationFlowTest(unittest.TestCase):
         wait(100)
         self.assertFalse(self.pdf.exists())
 
+    def test_switching_workspace_while_it_is_made_keeps_the_pdf(self):
+        self.ctl.openResourceById(self.rid)
+        self.ctl.createWorkspace("Other", str(self.dir / "other-ws"))
+        self.settle()
+        self.assertTrue(self.pdf.exists())
+        self.assertEqual(self.opened, [])  # it belongs to the workspace that was left
+
+    def test_deleting_the_resource_while_it_is_made_deletes_the_pdf(self):
+        self.ctl.openResourceById(self.rid)
+        self.ctl.deleteResource(self.rid)
+        self.settle()
+        self.assertFalse(self.pdf.exists())
+        self.assertEqual(self.opened, [])
+
     def test_the_annotations_of_the_slides(self):
         info = self.ctl.presentationAnnotations(self.rid)
         self.assertEqual([a["slide"] for a in info], [1, 3])

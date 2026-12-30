@@ -41,6 +41,16 @@ class WorkspaceSettingsTest(unittest.TestCase):
         self.ctl.setDefaultResourceFolder("")
         self.assertEqual(self.ctl.defaultResourceFolder(), "")
 
+    def test_the_todo_order_is_per_workspace_and_says_when_it_changes(self):
+        shown = []
+        self.ctl.todoOrderChanged.connect(lambda: shown.append(self.ctl.timelineSort))
+        first = self.ctl.currentWorkspaceId
+        other = next(w.id for w in self.repo.list_workspaces() if w.id != first)
+        self.ctl.setTimelineSort("priority")
+        self.ctl.setWorkspace(other)
+        self.ctl.setWorkspace(first)
+        self.assertEqual(shown, ["priority", "created", "priority"])
+
     def test_deleting_workspace_forgets_settings(self):
         first = self.ctl.currentWorkspaceId
         self.ctl.setDefaultResourceFolder("C:\\Books")

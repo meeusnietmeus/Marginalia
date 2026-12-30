@@ -352,7 +352,7 @@ AppDialog {
     // files dropped anywhere on the window of the dialog are added to the list
     DropArea {
         id: drop
-        parent: dialog.contentItem
+        parent: dialog.contentItem.parent        // (the content itself is a layout)
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: (event) => { if (event.hasUrls) dialog.addPaths(event.urls.map(u => u.toString())) }
