@@ -1,13 +1,14 @@
 """The todos in the window (TodoRow in the timeline and the backlog): what a row makes and when, its menu
 and editor, and that a row stays when another todo changes."""
 import gc
+import itertools
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import QMetaObject, QPoint, Qt, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QTextCursor
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
@@ -98,6 +99,51 @@ class TodoRowTest(unittest.TestCase):
     def test_only_a_text_with_markup_is_laid_out(self):
         self.assertFalse(self.label(self.row(self.first)).property("laidOut"))
         self.assertTrue(self.label(self.row(self.second)).property("laidOut"))
+
+    # ---- what it shows ----
+    def shown(self, label):
+        return label.getText(0, label.property("length"))
+
+    def test_a_row_that_gets_another_todo_shows_its_text(self):
+        tag = self.ctl.createTag("Maths", -1)
+        texts = {"plain words": "plain words", "a < b & c": "a < b & c", "a **bold** one": "a bold one",
+                 "see https://a.example now": "see https://a.example now",
+                 f"do !{{{tag}|Maths}} now": "do \u00a0Maths\u00a0 now"}
+        label = self.label(self.row(self.first))
+        for before, after in itertools.permutations(texts, 2):
+            with self.subTest(before=before, after=after):
+                self.repo.update_text(self.first, before)
+                self.ctl._refresh()
+                pause(10)
+                self.repo.update_text(self.first, after)
+                self.ctl._refresh()
+                pause(10)
+                self.assertEqual(label.property("source"), after)       # (still the same row)
+                self.assertEqual(self.shown(label), texts[after])
+
+    def test_completing_a_todo_leaves_the_others_as_they_are(self):
+        self.ctl.setDoneLast(True)
+        self.ctl.setDone(self.first, True)          # it goes below the one with a link in it
+        pause(50)
+        self.assertEqual(self.shown(self.label(self.row(self.first))), "first")
+        self.assertEqual(self.shown(self.label(self.row(self.second))), "see https://example.com now")
+
+    def test_no_link_has_a_solid_underline(self):
+        tag = self.ctl.createTag("Maths", -1)
+        for text in (f"do !{{{tag}|Maths}} now", "see https://a.example now"):
+            with self.subTest(text):
+                self.repo.update_text(self.first, text)
+                self.ctl._refresh()
+                pause(30)
+                quick_document = self.label(self.row(self.first)).property("textDocument")  # (keeps the next alive)
+                document = quick_document.textDocument()
+                cursor = QTextCursor(document)
+                links = 0
+                for position in range(1, document.characterCount()):
+                    cursor.setPosition(position)
+                    links += cursor.charFormat().isAnchor()
+                    self.assertFalse(cursor.charFormat().fontUnderline())
+                self.assertGreater(links, 0)
 
     # ---- its menu ----
     def test_the_menu_of_each_kind_of_todo(self):

@@ -23,19 +23,24 @@ TextEdit {
 
     readonly property bool laidOut: !TextLayers.plainWithLinks(source)
     readonly property var pieces: laidOut ? TextLayers.pieces(source) : []
+    // Once rich text, always rich text: a row can get another todo, and a TextEdit that goes back to
+    // plain text shows the HTML of what was in it.
+    property bool rich: false
+    onLaidOutChanged: if (laidOut) rich = true
+    Component.onCompleted: if (laidOut) rich = true
 
-    text: !laidOut ? source
+    text: !laidOut ? (rich ? TextLayers.esc(source) : source)
         : TextLayers.html(pieces, { color: baseColor, pixelSize: font.pixelSize, markColor: Theme.warning,
                                     links: true, simple: false, tallest: 0 })
-    textFormat: laidOut ? TextEdit.RichText : TextEdit.PlainText
+    textFormat: laidOut || rich ? TextEdit.RichText : TextEdit.PlainText
     wrapMode: TextEdit.Wrap
     readOnly: true
     activeFocusOnPress: false
     selectByMouse: false
     color: baseColor
 
-    Loader {
-        active: label.pieces.some(p => (p.type === "resource" || p.type === "link") && !p.missing)
+    Loader {                                             // (a tag has no line, but its own must go too)
+        active: label.pieces.some(p => !p.missing && ["resource", "link", "tag"].includes(p.type))
         sourceComponent: LinkUnderlines {
             textItem: label
             pieces: label.pieces

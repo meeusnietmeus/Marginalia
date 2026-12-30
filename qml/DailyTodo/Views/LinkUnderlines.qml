@@ -4,7 +4,8 @@ import DailyTodo.Controls
 
 // The dotted lines under the links of a ReferenceText. Qt Quick cannot draw a dotted underline, so the
 // links' own underline is switched off (controller.styleLinks) and these are laid over the text, whose
-// characters are asked for their place. Only made for texts with a link in them.
+// characters are asked for their place. A tag is a link without a line. Only made for texts with a
+// link in them.
 Item {
     id: underlines
 
